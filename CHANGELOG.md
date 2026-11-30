@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.23.50
+
+- Added a banner to GitHub and the HACS repository overview illustrating the panel color map, per-panel metrics, and historical comparison.
+
 ## 2.23.49
 
 - Tigo Solar Dashboard stores numeric readings from mapped panel sensors in a permanent SQLite archive in Home Assistant's `.storage` directory.

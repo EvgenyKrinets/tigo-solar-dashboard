@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/EvgenyKrinets/tigo-solar-dashboard/v2.23.43/custom_components/tigo_solar_dashboard/brand/logo.png" width="120" alt="Tigo Solar Dashboard logo">
-</p>
+![Tigo Solar Dashboard: color-coded rooftop modules, live power and temperature, and a panel comparison chart](https://raw.githubusercontent.com/EvgenyKrinets/tigo-solar-dashboard/main/docs/images/tigo-solar-dashboard-banner.webp)
 
 <h1 align="center">Tigo Solar Dashboard for Home Assistant</h1>
 

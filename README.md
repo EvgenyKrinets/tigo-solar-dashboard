@@ -29,7 +29,7 @@
 | **Live monitoring** | Show power, temperature, input/output voltage, input/output current, energy and RSSI |
 | **Interactive panel statistics** | Compare minimum, maximum and average readings for selected strings/panels |
 | **Historical trends** | Display several metrics and several panels on the same chart, with period and date-range selection |
-| **Export** | Export loaded trend data as CSV or the rendered chart as PNG |
+| **Export** | Export original archived readings as CSV or the rendered chart as PNG |
 | **Color visualization** | Apply a configurable metric-based gradient with offline/no-data indication |
 | **Home Assistant dashboard** | Open the dedicated Tigo Solar page or add widgets to Lovelace dashboards |
 | **Languages** | Russian, English and Hebrew (RTL) |
@@ -81,9 +81,15 @@ If HACS later accepts the project into its default catalog, the custom-repositor
 
 ### History and comparison
 
-Select a panel and use the Trend section to choose one or more metrics. Add several panels to compare their data on the same timeline. Available period controls include Day, Week, Month, Year and a custom date range. Click a metric card for Home Assistant's native entity history dialog. Use **Export → CSV/PNG** to save the displayed trend.
+Select a panel, then choose one or more metrics in **Trend**. Use **Compare panels** to add other modules. To view dates older than 14 days, pick **Custom** and enter the dates, or use **Lifetime**. The archive status shows the earliest available reading for the selected sensors, in your browser's local time. The Home Assistant history dialog opened from a sensor tile still uses Recorder.
 
-> Historical availability depends on your Home Assistant Recorder configuration and retained data. For long date ranges, the dashboard reduces displayed sample density; it cannot recover data that Recorder no longer stores.
+Use **Export → CSV** for the original readings in that range. The CSV lists timestamps in UTC and groups readings by panel and metric, using stable metric keys such as `power` and `voltage_in`. Large trend charts average readings into time buckets before sending them to the browser. **Export → PNG** saves the displayed graph.
+
+### Where history is stored
+
+The dashboard stores numeric readings from saved panel mappings in `<config>/.storage/tigo_solar_dashboard_history.sqlite3`. It preserves the timestamps and values supplied by Home Assistant. There is no age-based purge. The file is separate from the integration files HACS replaces and remains in place through integration reloads and Home Assistant restarts. Include it in Home Assistant configuration backups. Disk usage grows with the number of sensors and how often their states change.
+
+On first setup after updating, the dashboard copies the mapped sensors' retained raw states from Recorder in batches. It also catches up on subsequent starts and after adding sensor mappings. The dashboard records new states while Recorder history is being copied. Repeating the import does not duplicate entries. Historical data already purged from Recorder is unavailable through this migration. Tigo EI cloud data is separate and requires access through Tigo.
 
 ## Dashboard and integration configuration
 
@@ -93,15 +99,18 @@ The integration creates a Tigo Solar sidebar panel and can create a Lovelace das
 
 ## Updates
 
-Releases are published on the [GitHub Releases page](https://github.com/EvgenyKrinets/tigo-solar-dashboard/releases). Update from HACS, and restart Home Assistant when requested.
+Releases are published on the [GitHub Releases page](https://github.com/EvgenyKrinets/tigo-solar-dashboard/releases). See the [changelog](CHANGELOG.md) for version details.
+
+1. In HACS, open **Tigo Solar Dashboard** and install the latest release.
+2. Restart Home Assistant and reload the Tigo Solar page.
+3. Select a panel. After the Recorder import finishes, check the archive start date in **Trend** and verify a few known readings using **Custom** or **Lifetime**. Use **Export → CSV** to check the original readings.
 
 If a frontend change appears stale, restart the Home Assistant mobile application or reload the browser. Report repeated update/cache problems in [Issues](https://github.com/EvgenyKrinets/tigo-solar-dashboard/issues).
 
 ## Limitations and notes
 
 - This is an **independent community project**, not an official Tigo Energy or Home Assistant integration.
-- Discovery, available metrics and historical data depend on the Tigo entity source already installed.
-- CSV and PNG exports describe the loaded, displayed data; long-range points may be downsampled.
+- Discovery and available metrics depend on the installed Tigo entity source. Recorder history can only be migrated for sensors that it recorded and that are mapped in the dashboard.
 - Roof layouts are visual representations, not electrical wiring diagrams.
 
 ## Support and development

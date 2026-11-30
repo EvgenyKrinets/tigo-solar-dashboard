@@ -36,5 +36,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG already exists"
           else
-            gh release create "$TAG" --target "$TARGET_SHA" --title "Tigo Solar Dashboard $TAG" --generate-notes
+            awk -v heading="## $VERSION" '$0 == heading { found=1; next } found && /^## / { exit } found' CHANGELOG.md > release-notes.md
+            if ! grep -q '[^[:space:]]' release-notes.md; then
+              echo "No changelog entry for $VERSION" >&2
+              exit 1
+            fi
+            gh release create "$TAG" --target "$TARGET_SHA" --title "Tigo Solar Dashboard $TAG" --notes-file release-notes.md
           fi

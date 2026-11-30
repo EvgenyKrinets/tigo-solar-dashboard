@@ -1,5 +1,7 @@
 """WebSocket API for Tigo dashboard. Requires authenticated HA users."""
 import base64
+import csv
+import io
 import math
 import re
 import uuid
@@ -7,10 +9,13 @@ import os
 from pathlib import Path
 from aiohttp import web
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.core import HomeAssistant
-from .const import DOMAIN
+from .archive import iso_timestamp
+from .const import DOMAIN, TREND_UNITS
 
 FIELDS = ("power", "voltage_in", "voltage_out", "current_in", "current_out", "temperature", "energy", "rssi", "duty_cycle", "timestamp", "node_serial", "gateway_address")
 PATTERN = re.compile(r"^sensor\.(?:tigotaptap|tigo)[_\-]([a-z]+[0-9]+)_(.+)$", re.I)
@@ -31,6 +36,8 @@ def register(hass: HomeAssistant):
     websocket_api.async_register_command(hass, scan)
     websocket_api.async_register_command(hass, save)
     websocket_api.async_register_command(hass, upload_roof)
+    websocket_api.async_register_command(hass, get_history)
+    websocket_api.async_register_command(hass, get_history_status)
 
 @websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/get"})
 @websocket_api.async_response
@@ -182,6 +189,7 @@ async def save(hass, connection, msg):
         current["settings"] = {"language": str(settings.get("language", "ru"))[:8] if settings.get("language") in ("ru", "en", "he") else "ru", "markerSize": int(size), "markerWidth": int(marker_width), "markerHeight": int(marker_height), "markerRotation": marker_rotation, "markerFields": fields, "gradient": settings.get("gradient", True) is True, "gradientField": gradient_field, "gradientColor": gradient_color, "gradientColorLow": gradient_color_low, "markerLayout": layout, "stringStyles": string_styles, "panelStyles": panel_styles, "mobileCompact": settings.get("mobileCompact", True) is True, "barField": bar_field, "barMin": bar_min, "barMax": bar_max, "rotateFields": settings.get("rotateFields", False) is True, "rotateSeconds": int(rotate_seconds), "rotateThreshold": rotate_threshold, "summaryMetrics": summary_metrics, "showPanelNames": settings.get("showPanelNames", True) is True}
     current["panels"] = clean
     await hass.data[DOMAIN]["store"].async_save(current)
+    hass.data[DOMAIN]["history"].update_entities(current)
     connection.send_result(msg["id"], current)
 
 def _private_roof_folder(hass):
@@ -300,3 +308,125 @@ async def upload_roof(hass, connection, msg):
             old_public_path = Path(hass.config.path("www", "tigo_solar_dashboard")) / old_public_name
             await hass.async_add_executor_job(old_public_path.unlink, True)
     connection.send_result(msg["id"], {"roof": data["roof"]})
+
+
+HISTORY_REQUEST = {
+    vol.Required("start"): vol.All(int, vol.Range(min=0, max=253402300799999)),
+    vol.Required("end"): vol.All(int, vol.Range(min=1, max=253402300799999)),
+    vol.Required("series"): vol.All(
+        [{
+            vol.Required("panel"): vol.All(str, vol.Length(min=1, max=64)),
+            vol.Required("metric"): vol.In(TREND_UNITS),
+        }],
+        vol.Length(min=1, max=1000 * len(TREND_UNITS)),
+    ),
+}
+
+
+def history_selection(data, user, msg):
+    """Resolve only saved series whose underlying entities the user may read."""
+    if msg["end"] <= msg["start"]:
+        raise ValueError("Invalid date range")
+    panels = {panel["id"]: panel.get("entities", {}) for panel in data["panels"]}
+    result = {}
+    for spec in msg["series"]:
+        panel, key = spec["panel"], spec["metric"]
+        entity = panels.get(panel, {}).get(key)
+        if entity and user.permissions.check_entity(entity, POLICY_READ):
+            result[panel, key] = entity
+    return result
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "tigo_dashboard/history",
+    **HISTORY_REQUEST,
+})
+@websocket_api.async_response
+async def get_history(hass, connection, msg):
+    context = hass.data.get(DOMAIN)
+    if context is None:
+        connection.send_error(msg["id"], "not_loaded", "Tigo dashboard is not loaded")
+        return
+    try:
+        selection = history_selection(context["data"], connection.user, msg)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    history = context["history"]
+    entities = tuple(dict.fromkeys(selection.values()))
+    status = history.import_status
+    async with history.query_lock:
+        result = await hass.async_add_executor_job(
+            history.archive.trend, entities, msg["start"] * 1000, msg["end"] * 1000, len(selection)
+        )
+    series = result.pop("series")
+    result["series"] = [
+        {"panel": panel, "metric": key, "points": series[entity]}
+        for (panel, key), entity in selection.items()
+    ]
+    result["status"] = status if selection else "idle"
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/history_status"})
+@websocket_api.async_response
+async def get_history_status(hass, connection, msg):
+    context = hass.data.get(DOMAIN)
+    connection.send_result(msg["id"], context["history"].import_status if context else "idle")
+
+
+def _csv_chunk(rows):
+    content = io.StringIO(newline="")
+    csv.writer(content, quoting=csv.QUOTE_ALL).writerows(rows)
+    return content.getvalue().encode("utf-8")
+
+
+class HistoryCsvView(HomeAssistantView):
+    """Stream raw readings to the authenticated user, without chart aggregation."""
+
+    url = "/api/tigo_solar_dashboard/history/csv"
+    name = "api:tigo_solar_dashboard:history_csv"
+    requires_auth = True
+    schema = vol.Schema(HISTORY_REQUEST)
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        context = self.hass.data.get(DOMAIN)
+        if context is None:
+            raise web.HTTPNotFound()
+        try:
+            msg = self.schema(await request.json())
+            selection = history_selection(context["data"], request[KEY_HASS_USER], msg)
+        except (ValueError, vol.Invalid) as err:
+            raise web.HTTPBadRequest() from err
+        if not selection:
+            raise web.HTTPForbidden()
+        history = context["history"]
+        await history.flush()
+        response = web.StreamResponse(headers={
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="tigo-trend.csv"',
+            "Cache-Control": "private, no-store",
+        })
+        await response.prepare(request)
+        await response.write(b"\xef\xbb\xbf" + _csv_chunk([("timestamp", "panel", "metric", "value", "unit")]))
+        end = msg["end"] * 1000
+        for (panel, key), entity in selection.items():
+            cursor = msg["start"] * 1000
+            while cursor < end:
+                async with history.query_lock:
+                    rows = await self.hass.async_add_executor_job(
+                        history.archive.export_page, entity, cursor, end
+                    )
+                if not rows:
+                    break
+                chunk = _csv_chunk(
+                    (iso_timestamp(stamp), panel, key, value, TREND_UNITS[key])
+                    for stamp, value in rows
+                )
+                await response.write(chunk)
+                cursor = rows[-1][0] + 1
+        await response.write_eof()
+        return response

@@ -1,10 +1,12 @@
-const TIGO_FRONTEND_VERSION='2.23.48';
-const TIGO_PANEL_TAG='tigo-solar-panel-v2-23-48';
+const TIGO_FRONTEND_VERSION='2.23.49';
+const TIGO_PANEL_TAG='tigo-solar-panel-v2-23-49';
 class TigoSolarPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({mode:'open'});
     this.data={panels:[],roof:'',settings:{}}; this.selected=null; this.edit=false; this.loading=true;
-    this.history=[]; this.panelTrendSelection=['power']; this.panelTrendPanels=[]; this.panelTrendCache={}; this.panelTrendLoading=false; this.panelTrendError=''; this.panelTrendHover=null; this.panelTrendMode='day'; this.panelTrendAnchor=new Date(); this.panelTrendCustomStart=''; this.panelTrendCustomEnd=''; this.panelTrendRequest=0; this.busy=false; this.language='ru'; this.filter='ALL'; this.summarySelection={strings:[],panels:[]}; this.drag=null; this.settingsOpen=false; this.roofZoom=100; this.pinch=null; this.pan=null; this.displayScope='ALL'; this.displayTarget=''; this.displayGroup=[]; this.groupMoveMode=false; this.groupSpacing=0; this.groupSpacingBase=null; this.editorOpen=false; this.editorSnapshot=null; this.carouselIndex=0; this.chartIndex=0; this.viewMode='all';this._onResize=()=>{this.fitRoofGeometry();requestAnimationFrame(()=>{this.fitRoofGeometry();this.fitMarkerText();});};window.addEventListener('resize',this._onResize);window.addEventListener('orientationchange',this._onResize);window.visualViewport?.addEventListener('resize',this._onResize);this.shadowRoot.addEventListener('keydown',e=>this.handleOrderedTab(e));
+     this.panelTrendSelection=['power']; this.panelTrendPanels=[]; this.panelTrendCache=new Map();
+    this.trendArchive=null; this.trendPoll=null; this.trendExporting=false; this.trendExportError='';
+     this.panelTrendLoading=false; this.panelTrendError=''; this.panelTrendHover=null; this.panelTrendMode='day'; this.panelTrendAnchor=new Date(); this.panelTrendCustomStart=''; this.panelTrendCustomEnd=''; this.panelTrendRequest=0; this.busy=false; this.language='ru'; this.filter='ALL'; this.summarySelection={strings:[],panels:[]}; this.drag=null; this.settingsOpen=false; this.roofZoom=100; this.pinch=null; this.pan=null; this.displayScope='ALL'; this.displayTarget=''; this.displayGroup=[]; this.groupMoveMode=false; this.groupSpacing=0; this.groupSpacingBase=null; this.editorOpen=false; this.editorSnapshot=null; this.carouselIndex=0;  this.viewMode='all';this._onResize=()=>{this.fitRoofGeometry();requestAnimationFrame(()=>{this.fitRoofGeometry();this.fitMarkerText();});};window.addEventListener('resize',this._onResize);window.addEventListener('orientationchange',this._onResize);window.visualViewport?.addEventListener('resize',this._onResize);this.shadowRoot.addEventListener('keydown',e=>this.handleOrderedTab(e));
   }
   handleOrderedTab(e){
     if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey)return;
@@ -33,11 +35,11 @@ class TigoSolarPanel extends HTMLElement {
     return Math.round((((n+180)%360+360)%360-180)*10)/10;
   }
   connectedCallback(){if(this.loaded&&this.data?.roof&&!this._roofObjectUrl)this.loadRoofImage().then(()=>this.render()).catch(()=>{});}
-  disconnectedCallback(){if(this._roofObjectUrl){URL.revokeObjectURL(this._roofObjectUrl);this._roofObjectUrl='';this.roofImage='';}window.removeEventListener('resize',this._onResize);window.removeEventListener('orientationchange',this._onResize);window.visualViewport?.removeEventListener('resize',this._onResize);clearInterval(this._rotationTimer);}
+  disconnectedCallback(){clearTimeout(this.trendPoll);this.panelTrendRequest++;if(this._roofObjectUrl){URL.revokeObjectURL(this._roofObjectUrl);this._roofObjectUrl='';this.roofImage='';}window.removeEventListener('resize',this._onResize);window.removeEventListener('orientationchange',this._onResize);window.visualViewport?.removeEventListener('resize',this._onResize);clearInterval(this._rotationTimer);}
   set hass(value) { this._hass=value; if (!this.loaded) {this.loaded=true; this.init();} else this.updateLive(); }
   get hass(){return this._hass;}
   async call(type,extra={}){return this.hass.connection.sendMessagePromise({type:'tigo_dashboard/'+type,...extra});}
-  async init(){try {this.data=await this.call('get');this.roofImage='';if(this.data&&'_version' in this.data)delete this.data._version; this.language=this.data.settings?.language||'ru'; this.ensureSettings(); this.loading=false; const first=this.data.panels?.[0];if(first){const metric=this.panelTrendMetrics(first)[0]?.[0];this.panelTrendSelection=metric?[metric]:[];this.panelTrendPanels=[first.id];} this.render(); this.loadRoofImage().then(()=>this.render()).catch(()=>{}); if(first)this.loadPanelTrend().catch(()=>{}); this.ensureManagedDashboard().catch(()=>{}); if(!this.data.panels.length) await this.discover(false);}catch(e){this.loading=false;this.error(e);}}
+  async init(){try {this.data=await this.call('get');this.roofImage='';if(this.data&&'_version' in this.data)delete this.data._version; this.language=this.data.settings?.language||'ru'; this.ensureSettings(); this.loading=false; const first=this.data.panels?.[0];if(first){const panel=this.data.panels.find(p=>p.id===this.selected)||first;const metric=this.panelTrendMetrics(panel)[0]?.[0];this.panelTrendSelection=metric?[metric]:[];this.panelTrendPanels=[panel.id];} this.render(); this.loadRoofImage().then(()=>this.render()).catch(()=>{}); if(first&&['all','detail'].includes(this.viewMode))this.loadPanelTrend().catch(()=>{}); this.ensureManagedDashboard().catch(()=>{}); if(!this.data.panels.length) await this.discover(false);}catch(e){this.loading=false;this.error(e);}}
   async loadRoofImage(){if(this._roofObjectUrl){URL.revokeObjectURL(this._roofObjectUrl);this._roofObjectUrl='';}this.roofImage='';const filename=this.data?.roof;if(!filename||!/^roof_[0-9a-f]{32}\.(?:jpg|png|webp)$/.test(filename))return;try{const response=await this.hass.fetchWithAuth('/api/tigo_solar_dashboard/roof/'+encodeURIComponent(filename));if(!response.ok)throw new Error('HTTP '+response.status);const blob=await response.blob();if(!blob.type.startsWith('image/'))throw new Error('Invalid image response');this._roofObjectUrl=URL.createObjectURL(blob);this.roofImage=this._roofObjectUrl;}catch(e){this.roofImage='';console.warn('Roof image unavailable',e);}}
   ensureSettings(){this.data.settings={markerSize:64,markerWidth:64,markerHeight:64,markerRotation:0,markerFields:['power'],gradient:true,gradientField:'power',gradientColor:'#10b981',gradientColorLow:'#1e3a8a',markerLayout:'vertical',mobileCompact:true,showPanelNames:true,stringStyles:{},panelStyles:{},barField:'none',barMin:0,barMax:500,rotateFields:false,rotateThreshold:3,rotateSeconds:4,summaryStrings:[],summaryMetrics:["power","temperature"],...(this.data.settings||{})};if(!Array.isArray(this.data.settings.summaryStrings))this.data.settings.summaryStrings=[];if(!Array.isArray(this.data.settings.summaryMetrics))this.data.settings.summaryMetrics=['power','temperature'];if(!Array.isArray(this.data.settings.markerFields))this.data.settings.markerFields=['power'];if(!this.data.settings.stringStyles||typeof this.data.settings.stringStyles!=='object')this.data.settings.stringStyles={};if(!this.data.settings.panelStyles||typeof this.data.settings.panelStyles!=='object')this.data.settings.panelStyles={};}
   t(ru,en,he){if(this.language==='ru')return ru;if(this.language==='he')return he||({'Карта крыши':'מפת הגג','Мощность':'הספק','Панели':'פאנלים','На связи':'מחובר','Строки':'מחרוזות','Все строки':'כל המחרוזות','Строка':'מחרוזת','панелей':'פאנלים','Мощность за 24 часа':'הספק ב־24 השעות האחרונות','Масштаб':'זום','Вся крыша':'כל הגג','Загрузить фото':'העלה תמונה','Редактировать расположение':'ערוך מיקום','Сохранить расположение':'שמור מיקום','Найти панели':'חפש פאנלים','Сохранено':'נשמר','Температура':'טמפרטורה','Энергия':'אנרגיה','Средняя температура':'טמפרטורה ממוצעת','Сейчас':'עכשיו','Ширина':'רוחב','Высота':'גובה','Все панели':'כל הפאנלים','Датчик':'חיישן','Минимум':'מינימום','Максимум':'מקסימום','Сохранить':'שמור','Редактирование':'עריכה'})[ru]||en;return en;}
@@ -49,7 +51,7 @@ class TigoSolarPanel extends HTMLElement {
   esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   async discover(auto=true){try {const result=await this.call('discover');this.found=result.panels; if(auto) this.render();else if(this.found.length){this.data.panels=this.found;this.selected=this.found[0].id;this.render();this.message=this.t('Панели обнаружены. Нажмите «Сохранить».','Panels detected. Click Save.','הפאנלים זוהו. יש לשמור את השינויים.');this.render();}else this.render();}catch(e){this.error(e);}}
   async addFound(){if(!this.found)await this.discover();const existing=new Set(this.data.panels.map(p=>p.id));for(const p of this.found||[])if(!existing.has(p.id))this.data.panels.push(p);this.selected??=this.data.panels[0]?.id;this.render();await this.save();}
-  async save(){if(this.busy)return;this.busy=true;for(const btn of this.shadowRoot.querySelectorAll('#editorSave')){btn.disabled=true;btn.textContent=this.t('Сохранение…','Saving…','שומר…');}try {this.data=await this.call('save',{panels:this.data.panels,settings:{...this.data.settings,language:this.language}});this.ensureSettings();this.editorSnapshot=null;this._editorRoofReferenceWidth=null;this.message=this.t('Сохранено','Saved','השינויים נשמרו');this.edit=false;this.editorOpen=false;this.settingsOpen=false;this.groupMoveMode=false;this.closeWidgetPicker();}catch(e){this.message=this.t('Ошибка сохранения: ','Save failed: ','השמירה נכשלה: ')+String(e.message||e);}finally{this.busy=false;this.render();}}
+  async save(){if(this.busy)return;this.busy=true;for(const btn of this.shadowRoot.querySelectorAll('#editorSave')){btn.disabled=true;btn.textContent=this.t('Сохранение…','Saving…','שומר…');}try {this.data=await this.call('save',{panels:this.data.panels,settings:{...this.data.settings,language:this.language}});this.ensureSettings();this.editorSnapshot=null;this._editorRoofReferenceWidth=null;this.message=this.t('Сохранено','Saved','השינויים נשמרו');this.edit=false;this.editorOpen=false;this.settingsOpen=false;this.groupMoveMode=false;this.closeWidgetPicker();}catch(e){this.message=this.t('Ошибка сохранения: ','Save failed: ','השמירה נכשלה: ')+String(e.message||e);}finally{this.busy=false;this.render();if(['all','detail'].includes(this.viewMode))void this.loadPanelTrend();}}
   cancelEditing(){if(this.busy)return;if(this.editorSnapshot){this.data=this.editorSnapshot.data;this.language=this.editorSnapshot.language;this.selected=this.editorSnapshot.selected;this.ensureSettings();}this.editorSnapshot=null;this._editorRoofReferenceWidth=null;this.edit=false;this.editorOpen=false;this.settingsOpen=false;this.groupMoveMode=false;this.resetGroupSpacing();this.message='';this.render();}
   // Add an existing Tigo widget to a chosen storage-mode Lovelace dashboard.
   async openWidgetPicker(view){
@@ -193,24 +195,7 @@ class TigoSolarPanel extends HTMLElement {
     }catch(e){const error=modal.querySelector('.widgetError')||document.createElement('p');error.className='widgetError';error.textContent=this.t('Не удалось добавить: ','Could not add: ','ההוספה נכשלה: ')+String(e.message||e);modal.querySelector('.widgetActions').before(error);btn.disabled=false;}
   }
   async upload(file){if(!file)return;if(file.size>8000000){this.message=this.t('Максимум 8 МБ','Maximum 8 MB','גודל הקובץ המרבי הוא 8 MB');this.render();return;}try{const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});const v=await this.call('upload_roof',{image:b64});this.data.roof=v.roof;await this.loadRoofImage();this.message=this.t('Фото сохранено','Photo saved','תמונת הגג נשמרה');this.render();}catch(e){this.error(e);}}
-  async select(id){this.selected=id;this.history=[];const panel=this.data.panels.find(p=>p.id===id);const metric=this.panelTrendMetrics(panel)[0]?.[0];this.panelTrendSelection=metric?[metric]:[];this.panelTrendPanels=panel?[panel.id]:[];this.panelTrendError='';this.render();this.loadPanelTrend().catch(()=>{});if(window.matchMedia('(max-width: 700px)').matches){this.shadowRoot.querySelector('.detail')?.scrollIntoView({behavior:'smooth',block:'start'});}}
-  async loadHistory(id){const p=this.data.panels.find(p=>p.id===id);const entity=p?.entities?.power;this.history=[];if(!entity){this.renderHistory();return;}try{const end=new Date(),start=new Date(end.getTime()-86400000);const url=`history/period/${start.toISOString()}?filter_entity_id=${encodeURIComponent(entity)}&end_time=${encodeURIComponent(end.toISOString())}&minimal_response&no_attributes`;const raw=await this.hass.callApi('GET',url);if(this.selected!==id)return;this.history=(raw?.[0]||[]).map(x=>({t:new Date(x.last_changed||x.last_updated).getTime(),v:Number(x.state)})).filter(x=>Number.isFinite(x.v)&&Number.isFinite(x.t));}catch(e){this.historyError=String(e.message||e);}this.renderHistory();}
-  showPowerHistory(){
-    const panel=this.data.panels.find(p=>p.id===this.selected);
-    const entity=panel?.entities?.power;
-    if(entity)this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:entity},bubbles:true,composed:true}));
-  }
-  renderHistory(){
-    const host=this.shadowRoot.querySelector('#history');if(!host)return;
-    const h=this.history;
-    if(h.length<2){host.innerHTML=`<div class="muted">${this.esc(this.historyError||this.t('История пока недоступна','History not available','נתוני ההיסטוריה אינם זמינים כרגע'))}</div>`;return;}
-    const min=h[0].t,max=h[h.length-1].t||min+1,top=Math.max(1,...h.map(x=>x.v));
-    const points=h.map(x=>`${((x.t-min)/(max-min||1)*1000).toFixed(2)},${(180-x.v/top*165).toFixed(2)}`).join(' ');
-    const peak=h.reduce((a,b)=>b.v>a.v?b:a,h[0]);
-    this.chartIndex=Math.max(0,Math.min(h.length-1,this.chartIndex));
-    host.innerHTML=`<svg id="openHaHistory" style="cursor:pointer" title="${this.t('Открыть историю Home Assistant','Open Home Assistant history','פתיחת היסטוריה ב־Home Assistant')}" viewBox="0 0 1000 190" preserveAspectRatio="none" aria-label="${this.t('История мощности за 24 часа','24-hour power history','היסטוריית הספק ב־24 השעות האחרונות')}"><line x1="0" y1="180" x2="1000" y2="180" stroke="var(--divider-color,#516478)"/><polyline fill="none" stroke="var(--primary-color,#34d399)" stroke-width="3" vector-effect="non-scaling-stroke" points="${points}"/></svg><div class="chartlabels"><span>−24 h</span><span>${this.fmt(top,0)} W</span><span>${this.t('Сейчас','Now','עכשיו')}</span></div><input id="chartSlider" aria-label="${this.t('Время на графике','History time','בחירת זמן בגרף')}" type="range" min="0" max="${h.length-1}" value="${this.chartIndex}" style="width:100%"><div id="chartReadout" class="chartReadout"></div><div class="help">${this.t('Пик','Peak','הספק שיא')}: ${this.fmt(peak.v,1)} W · ${new Date(peak.t).toLocaleString(this.language==='he'?'he-IL':this.language==='ru'?'ru-RU':'en-US')}</div>`;
-    const update=()=>{const x=h[Number(host.querySelector('#chartSlider').value)];host.querySelector('#chartReadout').textContent=new Date(x.t).toLocaleString(this.language==='he'?'he-IL':this.language==='ru'?'ru-RU':'en-US')+' · '+this.fmt(x.v,1)+' W';this.chartIndex=Number(host.querySelector('#chartSlider').value);};host.querySelector('#chartSlider').oninput=update;host.querySelector('#openHaHistory').onclick=()=>this.showPowerHistory();update();
-  }
+  async select(id){this.selected=id;const panel=this.data.panels.find(p=>p.id===id);const metric=this.panelTrendMetrics(panel)[0]?.[0];this.panelTrendSelection=metric?[metric]:[];this.panelTrendPanels=panel?[panel.id]:[];this.panelTrendError='';this.render();this.loadPanelTrend().catch(()=>{});if(window.matchMedia('(max-width: 700px)').matches){this.shadowRoot.querySelector('.detail')?.scrollIntoView({behavior:'smooth',block:'start'});}}
   addPanel(){const id=prompt(this.t('ID панели (например D01)','Panel ID (e.g. D01)','מזהה הפאנל (לדוגמה D01)'));if(!id||!/^[a-z0-9_-]+$/i.test(id)||this.data.panels.some(p=>p.id===id.toUpperCase()))return;const string=prompt(this.t('Имя строки','String name','שם הסטרינג'),id.replace(/[0-9]+$/,'')||'Other');if(string===null)return;this.data.panels.push({id:id.toUpperCase(),string:string||'Other',entities:{},x:null,y:null});this.selected=id.toUpperCase();this.render();this.save();}
   editMapping(){const p=this.data.panels.find(p=>p.id===this.selected);if(!p)return;const fields=['power','voltage_in','voltage_out','current_in','current_out','temperature','energy','rssi','duty_cycle','timestamp','node_serial','gateway_address'];const field=prompt(this.t('Поле:\n','Field:\n','שדה:\\n')+fields.join(', '),'power');if(!field||!fields.includes(field))return;const entity=prompt(this.t('Entity ID (пусто — удалить привязку)','Entity ID (blank removes mapping)','מזהה ישות ב־Home Assistant (להסרת השיוך יש להשאיר ריק)'),p.entities[field]||'');if(entity===null)return;if(entity&&!/^sensor\.[a-z0-9_]+$/.test(entity)){alert(this.t('Неверный sensor entity ID','Invalid sensor entity ID','מזהה החיישן אינו תקין'));return;}if(entity)p.entities[field]=entity;else delete p.entities[field];this.render();this.save();}
   updateLive(){if(this.loading||!this.shadowRoot.querySelector('.app'))return;for(const el of this.shadowRoot.querySelectorAll('[data-live]')){const p=this.data.panels.find(p=>p.id===el.dataset.panel);if(!p)continue;const v=this.num(p,el.dataset.live);el.textContent=this.fmt(v,1)+(v===null?'':el.dataset.unit||'');}this.updateTotals();this.updateMarkers();this.updateBars();this.updateStringDetail();const summary=this.shadowRoot.querySelector('.summaryDetail');if(summary){summary.outerHTML=this.summaryDetail();}this.fitMarkerText();}
@@ -668,7 +653,7 @@ class TigoSolarPanel extends HTMLElement {
           panelId:panel.id,key,label:(multiPanel?panel.id+' · ':'')+label,metricLabel:label,unit,
           color:multiPanel?this.trendPanelColor(panel.id):this.trendColor(key),
           dash:multiPanel?this.trendDash(key):'',
-          points:this.panelTrendCache[this.panelTrendCacheKey(panel.id,key)]||[]
+          points:this.panelTrendCache.get(this.panelTrendCacheKey(panel.id,key))||[]
         });
       }
     }
@@ -679,14 +664,34 @@ class TigoSolarPanel extends HTMLElement {
     a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  exportTrendCsv(){
-    const series=this.trendActiveSeries().filter(x=>x.points.length);
-    if(!series.length)return;
-    const rows=[['timestamp','panel','metric','value','unit']];
-    for(const ser of series)for(const p of ser.points)rows.push([new Date(p.t).toISOString(),ser.panelId,ser.metricLabel,Number(p.v).toFixed(1),ser.unit]);
-    rows.splice(1,rows.length-1,...rows.slice(1).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1])||a[2].localeCompare(b[2])));
-    const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
-    this.downloadTrendBlob(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),'tigo-trend-'+this.trendRangeKey().replace(/[^a-z0-9_-]+/gi,'-')+'.csv');
+  trendRequest() {
+    const {start,end}=this.trendRangeBounds();
+    return {
+      start:start.getTime(),
+      end:end.getTime(),
+      series:this.trendActiveSeries().map(({panelId,key})=>({panel:panelId,metric:key}))
+    };
+  }
+  async exportTrendCsv() {
+    const args=this.trendRequest();
+    if(this.trendExporting||!args.series.length||args.start>=args.end)return;
+    const name='tigo-trend-'+this.trendRangeKey().replace(/[^a-z0-9_-]+/gi,'-')+'.csv';
+    this.trendExporting=true;
+    this.trendExportError='';
+    this.renderTrendStatus();
+    try {
+      const response=await this.hass.fetchWithAuth('/api/tigo_solar_dashboard/history/csv',{
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)
+      });
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      this.downloadTrendBlob(await response.blob(),name);
+    }catch(error){
+      this.trendExportError=this.t('Не удалось экспортировать CSV','CSV export failed','ייצוא CSV נכשל')+
+        ' ('+(error?.message||error)+')';
+    }finally{
+      this.trendExporting=false;
+      this.renderTrendStatus();
+    }
   }
   async exportTrendPng(){
     const source=this.shadowRoot.querySelector('#panelTrendSvg');if(!source)return;
@@ -749,7 +754,7 @@ class TigoSolarPanel extends HTMLElement {
       start=new Date(anchor.getFullYear(),0,1);
       end=new Date(anchor.getFullYear()+1,0,1);
     }else if(mode==='lifetime'){
-      end=new Date(now);start=new Date(now);start.setFullYear(start.getFullYear()-10);start.setHours(0,0,0,0);
+      end=new Date(now);start=new Date(0);
     }else{
       const de=new Date(now.getFullYear(),now.getMonth(),now.getDate()),ds=new Date(de);ds.setDate(ds.getDate()-6);
       start=this.parseLocalDate(this.panelTrendCustomStart)||ds;
@@ -800,7 +805,7 @@ class TigoSolarPanel extends HTMLElement {
       const a=new Date(this.panelTrendAnchor||new Date());
       if(mode==='day')a.setDate(a.getDate()+dir);
       else if(mode==='week')a.setDate(a.getDate()+dir*7);
-      else if(mode==='month')a.setMonth(a.getMonth()+dir);
+      else if(mode==='month'){a.setDate(1);a.setMonth(a.getMonth()+dir);}
       else if(mode==='year')a.setFullYear(a.getFullYear()+dir);
       this.panelTrendAnchor=a;
     }
@@ -861,7 +866,8 @@ class TigoSolarPanel extends HTMLElement {
     let custom='';
     if(this.panelTrendMode==='custom')custom='<div class="trendCustomRange"><label>'+this.t('От','From','מ־')+' <input id="trendCustomFrom" type="date" max="'+this.esc(this.localDateInput(new Date()))+'" value="'+this.esc(this.panelTrendCustomStart)+'"></label><label>'+this.t('До','To','עד')+' <input id="trendCustomTo" type="date" max="'+this.esc(this.localDateInput(new Date()))+'" value="'+this.esc(this.panelTrendCustomEnd)+'"></label><button type="button" class="btn primary" id="trendCustomApply">'+this.t('Применить','Apply','החל')+'</button></div>';
     const exportMenu='<details class="trendExportMenu"><summary title="'+this.t('Экспорт','Export','ייצוא')+'">⇩ '+this.t('Экспорт','Export','ייצוא')+'</summary><div><button type="button" id="trendExportCsv">CSV</button><button type="button" id="trendExportPng">PNG</button></div></details>';
-    return '<div class="trendToolbar">'+tabs+'<div class="trendToolbarRight">'+nav+exportMenu+'</div></div>'+custom+this.trendPanelPicker();
+    return '<div class="trendToolbar">'+tabs+'<div class="trendToolbarRight">'+nav+exportMenu+'</div></div>'+
+      custom+this.trendPanelPicker()+this.archiveHelp();
   }
   formatTrendTick(ts,span){
     const d=new Date(ts),locale=this.trendLocale();
@@ -870,44 +876,99 @@ class TigoSolarPanel extends HTMLElement {
     if(span<=500*86400000)return d.toLocaleDateString(locale,{day:'2-digit',month:'short'});
     return d.toLocaleDateString(locale,{month:'short',year:'2-digit'});
   }
-  downsampleTrend(points,startMs,endMs,maxPoints){
-    maxPoints=maxPoints||900;
-    if(points.length<=maxPoints)return points;
-    const bucket=Math.max(1,(endMs-startMs)/maxPoints),out=[];let idx=-1,sum=0,count=0,lastT=startMs;
-    const flush=()=>{if(count){out.push({t:lastT,v:sum/count});sum=0;count=0;}};
-    for(const p of points){const n=Math.max(0,Math.min(maxPoints-1,Math.floor((p.t-startMs)/bucket)));if(idx!==-1&&n!==idx)flush();idx=n;sum+=p.v;count++;lastT=p.t;}
-    flush();return out;
+  archiveHelp() {
+    return `<div id="trendArchiveStatus" class="help" role="status"></div>
+      <details class="help"><summary>${this.t('Справка об архиве','Archive help','עזרה על הארכיון')}</summary>
+      <p>${this.t(
+        'Числовые показания хранятся бессрочно в локальной базе',
+        'Numeric readings are kept indefinitely in the local database',
+        'המדידות המספריות נשמרות ללא הגבלת זמן במסד הנתונים המקומי'
+      )} <code>.storage/tigo_solar_dashboard_history.sqlite3</code>.</p>
+      <p>${this.t(
+        'После обновления данные привязанных датчиков копируются из Recorder. Повторный перенос не создаёт дубликатов. Доступная дата начала отображается для выбранных датчиков.',
+        'After updating, the archive copies retained Recorder data for mapped sensors. Repeating the import does not create duplicates. The start date shown is for the selected sensors.',
+        'לאחר השדרוג מועתקים נתוני Recorder שנשמרו לחיישנים המשויכים. ייבוא חוזר אינו יוצר כפילויות. תאריך ההתחלה המוצג מתייחס לחיישנים שנבחרו.'
+      )}</p>
+      <p>${this.t(
+        'Выберите панель и используйте «Диапазон» или «За всё время» для данных старше 14 дней. «Экспорт → CSV» сохраняет исходные показания, даже если график усреднён.',
+        'Select a panel and use Custom or Lifetime for data older than 14 days. Export → CSV saves the original readings even when the chart is averaged.',
+        'בחרו פאנל והשתמשו בטווח מותאם או בכל התקופה להצגת נתונים מלפני יותר מ־14 יום. ייצוא ← CSV שומר את המדידות המקוריות גם כאשר הגרף מציג ממוצעים.'
+      )}</p></details>`;
   }
-  panelTrendCacheKey(panelId,key){return panelId+'|'+this.trendRangeKey()+'|'+key;}
-  async loadPanelTrend(keys=this.panelTrendSelection){
-    const panels=this.trendPanels();
-    if(!panels.length){this.renderPanelTrend();return;}
-    const jobs=[];
-    for(const panel of panels){
-      for(const key of (keys||[])){
-        if(!panel.entities?.[key])continue;
-        const cacheKey=this.panelTrendCacheKey(panel.id,key);
-        if(!this.panelTrendCache[cacheKey])jobs.push({panel,key,cacheKey});
+  renderTrendStatus() {
+    const host=this.shadowRoot.querySelector('#trendArchiveStatus');
+    if(!host)return;
+    const messages=[], archive=this.trendArchive;
+    if(archive?.oldest!=null)messages.push(
+      this.t('Архив выбранных датчиков с','Archive for selected sensors starts','תחילת הארכיון לחיישנים שנבחרו')+
+      ' '+new Date(archive.oldest).toLocaleString(this.trendLocale())
+    );
+    if(archive?.status==='importing')messages.push(this.t(
+      'Перенос истории из Recorder…','Importing Recorder history…','מייבא היסטוריה מ־Recorder…'
+    ));
+    if(archive?.status==='error')messages.push(this.t(
+      'Перенос истории прерван. Повторится автоматически.',
+      'History import interrupted. It will retry automatically.',
+      'ייבוא ההיסטוריה הופסק וינוסה שוב באופן אוטומטי.'
+    ));
+    if(archive?.reduced)messages.push(this.t(
+      'График усреднён. CSV содержит исходные записи.',
+      'Chart values are averaged. CSV contains the original readings.',
+      'הגרף מציג ממוצעים. קובץ CSV כולל את המדידות המקוריות.'
+    ));
+    if(this.trendExporting)messages.push(this.t('Подготовка CSV…','Preparing CSV…','מכין קובץ CSV…'));
+    if(this.trendExportError)messages.push(this.trendExportError);
+    host.textContent=messages.join(' · ');
+    const button=this.shadowRoot.querySelector('#trendExportCsv');
+    if(button)button.disabled=this.trendExporting||!this.panelTrendSelection.length;
+  }
+  panelTrendCacheKey(panelId,key){return panelId+'|'+key;}
+  async loadPanelTrend() {
+    const request=++this.panelTrendRequest;
+    clearTimeout(this.trendPoll);
+    const args=this.trendRequest();
+    this.panelTrendCache.clear();
+    this.trendArchive=null;
+    this.trendExportError='';
+    this.panelTrendError=args.start>=args.end
+      ? this.t('Неверный диапазон дат','Invalid date range','טווח תאריכים לא תקין') : '';
+    this.panelTrendLoading=Boolean(args.series.length&&!this.panelTrendError);
+    this.renderPanelTrend();
+    if(!this.panelTrendLoading)return;
+    try {
+      const result=await this.call('history',args);
+      if(request!==this.panelTrendRequest)return;
+      const {series,...archive}=result;
+      this.trendArchive=archive;
+      for(const item of series){
+        this.panelTrendCache.set(this.panelTrendCacheKey(item.panel,item.metric),item.points);
       }
+      if(archive.status!=='idle')this.watchArchiveImport(request);
+    }catch(error){
+      if(request!==this.panelTrendRequest)return;
+      this.panelTrendError=this.t('Не удалось загрузить архив','Could not load the archive','טעינת הארכיון נכשלה')+
+        ' ('+(error?.message||error)+')';
     }
-    if(!jobs.length){this.renderPanelTrend();return;}
-    const bounds=this.trendRangeBounds(),start=bounds.start,end=bounds.end;
-    if(start>=end){this.panelTrendError=this.t('Неверный диапазон дат','Invalid date range','טווח תאריכים לא תקין');this.renderPanelTrend();return;}
-    const request=++this.panelTrendRequest,startMs=start.getTime(),endMs=end.getTime(),span=endMs-startMs;
-    const maxPoints=span<=2*86400000?1200:span<=40*86400000?900:span<=400*86400000?750:600;
-    this.panelTrendLoading=true;this.panelTrendError='';this.renderPanelTrend();
-    try{
-      await Promise.all(jobs.map(async job=>{
-        const entity=job.panel.entities[job.key];
-        const url='history/period/'+start.toISOString()+'?filter_entity_id='+encodeURIComponent(entity)+'&end_time='+encodeURIComponent(end.toISOString())+'&minimal_response&no_attributes';
-        const raw=await this.hass.callApi('GET',url);
-        let points=(raw?.[0]||[]).map(x=>({t:new Date(x.last_changed||x.last_updated).getTime(),v:Number(x.state)})).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.v));
-        points=points.map((p,i)=>i===0&&p.t<startMs?{t:startMs,v:p.v}:p).filter(p=>p.t>=startMs&&p.t<=endMs).sort((x,y)=>x.t-y.t);
-        this.panelTrendCache[job.cacheKey]=this.downsampleTrend(points,startMs,endMs,maxPoints);
-      }));
-    }catch(e){if(request===this.panelTrendRequest)this.panelTrendError=String(e?.message||e);}
-    if(request!==this.panelTrendRequest)return;
-    this.panelTrendLoading=false;this.renderPanelTrend();
+    this.panelTrendLoading=false;
+    this.renderPanelTrend();
+  }
+  watchArchiveImport(request) {
+    this.trendPoll=setTimeout(async()=>{
+      if(!this.isConnected||request!==this.panelTrendRequest)return;
+      try{
+        const status=await this.call('history_status');
+        if(request!==this.panelTrendRequest)return;
+        if(status==='idle'){
+          await this.loadPanelTrend();
+          return;
+        }
+        this.trendArchive.status=status;
+        this.renderTrendStatus();
+        this.watchArchiveImport(request);
+      }catch(error){
+        if(request===this.panelTrendRequest)this.watchArchiveImport(request);
+      }
+    },4000);
   }
   togglePanelTrend(key){
     const set=new Set(this.panelTrendSelection);
@@ -957,6 +1018,7 @@ class TigoSolarPanel extends HTMLElement {
     return Math.abs(candidate.t-t)<=points._tigoGapTolerance?candidate:null;
   }
   renderPanelTrend(){
+    this.renderTrendStatus();
     const host=this.shadowRoot.querySelector('#panelTrendChart');if(!host)return;
     const base=this.data.panels.find(p=>p.id===this.selected)||this.data.panels[0];
     if(!base){host.innerHTML='';return;}
@@ -975,13 +1037,20 @@ class TigoSolarPanel extends HTMLElement {
     if(!valid.length){
       host.innerHTML=`<div class="trendEmpty">${this.t('Для выбранных панелей и датчиков история недоступна','History is unavailable for the selected panels and sensors','אין היסטוריה לפאנלים ולחיישנים שנבחרו')}</div>`;return;
     }
-    const bounds=this.trendRangeBounds(),minT=bounds.start.getTime(),maxT=bounds.end.getTime(),span=Math.max(1,maxT-minT);
+    const bounds=this.trendRangeBounds(),minT=this.trendArchive?.start??bounds.start.getTime(),maxT=bounds.end.getTime(),span=Math.max(1,maxT-minT);
     const H=270,W=Math.max(340,Math.round(host.getBoundingClientRect().width-12)),L=64,R=46,T=18,B=42,plotW=W-L-R,plotH=H-T-B;
-    const unitGroups={};for(const ser of valid)(unitGroups[ser.unit]??=[]).push(...ser.points.map(p=>p.v));
+    const unitGroups={};
+    for(const ser of valid){
+      const scale=unitGroups[ser.unit]??={lo:-10,hi:-Infinity};
+      for(const {v} of ser.points){
+        scale.lo=Math.min(scale.lo,v);
+        scale.hi=Math.max(scale.hi,v);
+      }
+    }
     const scales={};
-    for(const [unit,vals] of Object.entries(unitGroups)){
-      const lo=-10;
-      let hi=Math.max(...vals);
+    for(const [unit,range] of Object.entries(unitGroups)){
+      const lo=range.lo;
+      let hi=range.hi;
       const pad=Math.max(1,(hi-lo)*.08);
       hi=Math.max(-9,hi+pad);
       scales[unit]={lo,hi};
@@ -1194,7 +1263,7 @@ ${this.viewMode==='roof'?':host{min-height:0}.app>.kpis,.app>.strings,.app>.main
       .aggregateOverlay{position:fixed;inset:0;background:#0009;z-index:99999;display:flex;justify-content:center;align-items:center;padding:18px}
       .aggregateModal{width:min(740px,100%);max-height:85vh;overflow:auto;background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);border-radius:14px;padding:20px;box-shadow:0 12px 45px #0006}
       .aggregateHeading{display:flex;justify-content:space-between;align-items:center;gap:16px;font-size:20px}.aggregateChart{margin-top:16px;min-height:280px}.aggregateChart svg{width:100%;height:245px;display:block}.aggregateAxis{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin:8px 0 16px}.aggregateValue{font-size:22px;font-weight:700;margin-bottom:12px}
-      </style><div class="app" dir="${this.language==='he'?'rtl':'ltr'}"><div class="head"><div><h1>☀️ Tigo Solar <span class="version">v2.23.48</span></h1><div class="subtitle">${this.t('Мониторинг оптимизаторов Tigo','Tigo optimizer monitoring','ניטור אופטימייזרים של Tigo')}</div></div><div class="actions"><button class="btn" id="addWidgetGlobal" ${this.editorOpen?'':'hidden'}>${this.t('Добавить виджет на другой Dashboard','Add widget to another dashboard','הוספת כרטיס ללוח בקרה אחר')}</button>${this.editorOpen?`<button type="button" class="btn primary" id="editorSave">${this.t('Сохранить','Save','שמירה')}</button><button type="button" class="btn" id="editorCancel">${this.t('Отмена','Cancel','ביטול')}</button>`:`<button type="button" class="btn" id="editorToggle">⚙ ${this.t('Редактирование','Edit','עריכה')}</button>`}<div class="settings"><select id="language" aria-label="${this.t('Язык','Language','שפה')}"><option value="ru" ${this.language==='ru'?'selected':''}>RU</option><option value="en" ${this.language==='en'?'selected':''}>EN</option><option value="he" ${this.language==='he'?'selected':''}>HE</option></select></div></div></div>
+      </style><div class="app" dir="${this.language==='he'?'rtl':'ltr'}"><div class="head"><div><h1>☀️ Tigo Solar <span class="version">v${TIGO_FRONTEND_VERSION}</span></h1><div class="subtitle">${this.t('Мониторинг оптимизаторов Tigo','Tigo optimizer monitoring','ניטור אופטימייזרים של Tigo')}</div></div><div class="actions"><button class="btn" id="addWidgetGlobal" ${this.editorOpen?'':'hidden'}>${this.t('Добавить виджет на другой Dashboard','Add widget to another dashboard','הוספת כרטיס ללוח בקרה אחר')}</button>${this.editorOpen?`<button type="button" class="btn primary" id="editorSave">${this.t('Сохранить','Save','שמירה')}</button><button type="button" class="btn" id="editorCancel">${this.t('Отмена','Cancel','ביטול')}</button>`:`<button type="button" class="btn" id="editorToggle">⚙ ${this.t('Редактирование','Edit','עריכה')}</button>`}<div class="settings"><select id="language" aria-label="${this.t('Язык','Language','שפה')}"><option value="ru" ${this.language==='ru'?'selected':''}>RU</option><option value="en" ${this.language==='en'?'selected':''}>EN</option><option value="he" ${this.language==='he'?'selected':''}>HE</option></select></div></div></div>
     ${this.message?`<div class="notice">${this.esc(this.message)}</div>`:''}
     <div class="overviewRow" style="--overview-count:${3+strings.length}"><div class="tile overviewTile totalPowerTile"><label>${this.t('Мощность','Total power','הספק')}</label><strong id="total">${panels.length?this.fmt(sum/1000,2)+' kW':'—'}</strong></div><div class="tile overviewTile"><label>${this.t('Панели онлайн','Panel Online','פאנלים מחוברים')}</label><strong id="online">${online} / ${panels.length}</strong></div><div class="string overviewString ${!this.summarySelection.strings.length&&!this.summarySelection.panels.length?'active':''}" data-filter="ALL" role="button" tabindex="0"><label>${this.t('Все строки','All strings','כל הסטרינגים')}</label><b>${panels.length} ${this.t('панелей','panels','פאנלים')}</b></div>${strings.map(s=>`<div class="string overviewString ${this.summarySelection.strings.includes(s)?'active':''}" data-filter="${this.esc(s)}" role="button" tabindex="0"><label>${this.t('Строка','String','סטרינג')} ${this.esc(s)}</label><b data-string-total="${this.esc(s)}">${this.fmt(panels.filter(p=>p.string===s).map(p=>this.num(p,'power')).filter(x=>x!==null).reduce((a,b)=>a+b,0)/1000,2)} kW</b><span class="muted">${panels.filter(p=>p.string===s).length} ${this.t('панелей','panels','פאנלים')}</span></div>`).join('')}</div>
     ${this.summaryDetail()}<div class="main ${this.editorOpen?'mainEditing':''}"><section class="panel"><div class="sectionTitle">${this.t('Карта крыши','Roof layout','מפת הגג')}</div><div class="mobileTip">${this.t('Увеличивайте и уменьшайте карту кнопками или двумя пальцами. Масштабируются фото и панели вместе.','Zoom the roof with buttons or two fingers. The photo and markers scale together.','אפשר להגדיל ולהקטין באמצעות הכפתורים או בצביטה בשתי אצבעות. התמונה וסמני הפאנלים משתנים יחד.')}</div><div class="roofViewport"><div class="roof ${this.edit?'editing':''}" id="roof" style="--marker-size:${this.data.settings.markerSize}px;--roof-scale:${this.roofZoom/100};">${this.roofImage?`<img src="${this.esc(this.roofImage)}" alt="Roof">`:`<div class="empty">${this.t('Загрузите фотографию крыши или разместите панели на пустой схеме','Upload a roof photo or arrange panels on the blank layout','העלו תמונת גג או מקמו את הפאנלים על תרשים ריק')}</div>`}${visible.map((p,i)=>this.marker(p,panels.indexOf(p))).join('')}${this.edit&&this.settingsOpen&&this.displayScope==='GROUP'?`<div id="roofGroupSelector" class="roofGroupSelector ${this.groupMoveMode?'moving':''}"><div id="roofGroupRect" class="roofGroupRect" hidden></div></div>`:''}</div></div><div class="zoomControls mobileZoomOnly"><button class="btn" id="zoomOut" title="Zoom out">−</button><label>${this.t('Масштаб','Zoom','תקריב')} <input class="zoomPercent" id="zoomPercent" type="number" inputmode="numeric" min="50" max="500" step="5" value="${this.roofZoom}" aria-label="Roof zoom percent">%</label><button class="btn" id="zoomIn" title="Zoom in">+</button><button class="btn" id="zoomFit">${this.t('Вся крыша','Fit roof','התאמה לגג המלא')}</button><label class="compactToggle desktopOnly"><input type="checkbox" id="mobileCompact" ${this.data.settings.mobileCompact!==false?'checked':''}> ${this.t('Масштабировать маркеры с крышей','Scale markers with roof','שינוי גודל הסמנים יחד עם הגג')}</label></div><div class="editorMenu" ${this.editorOpen?'':'hidden'}><div class="actions"><button class="btn" id="discover">${this.t('Найти панели','Find panels','איתור פאנלים')}</button><button class="btn" id="addfound" ${this.found?.length?'':'disabled'}>${this.t('Добавить найденные','Add detected','הוספת הפאנלים שזוהו')} ${this.found?.length?'('+this.found.length+')':''}</button><button class="btn" id="add">+ ${this.t('Панель','Panel','פאנל')}</button><button class="btn" id="mapping" ${selected?'':'disabled'}>${this.t('Привязать датчик','Map sensor','שיוך חיישן')}</button><button class="btn danger" id="remove" ${selected?'':'disabled'}>${this.t('Удалить панель','Remove panel','מחיקת פאנל')}</button></div></div><div class="roofcontrols editorTools" ${this.editorOpen?'':'hidden'}><label class="btn file">📷 ${this.t('Загрузить фото','Upload photo','העלאת תמונה')}<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label><div class="actions"></div></div><div class="help">${this.edit?this.t('Перетаскивайте маркеры мышкой или пальцем. Позиция не меняет привязку к Tigo.','Drag markers with mouse or touch. Positions never change Tigo entity mapping.','גררו את סמני הפאנלים בעכבר או באצבע. שינוי המיקום אינו משנה את שיוך החיישנים.'):this.t('Нажмите на панель, чтобы увидеть её параметры.','Click a panel to see its details.','לחצו על פאנל להצגת הנתונים שלו.')}</div>
@@ -1211,7 +1280,7 @@ ${this.viewMode==='roof'?':host{min-height:0}.app>.kpis,.app>.strings,.app>.main
   startDrag(e,el){if(!this.edit)return;e.preventDefault();const roof=this.shadowRoot.querySelector('#roof'),p=this.data.panels.find(p=>p.id===el.dataset.id);if(!p)return;el.setPointerCapture(e.pointerId);let moved=false;const move=ev=>{moved=true;const r=roof.getBoundingClientRect();p.x=Math.round(Math.max(2,Math.min(98,(ev.clientX-r.left)/r.width*100))*100)/100;p.y=Math.round(Math.max(3,Math.min(97,(ev.clientY-r.top)/r.height*100))*100)/100;el.style.left=p.x+'%';el.style.top=p.y+'%';};const end=()=>{el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',end);el.removeEventListener('pointercancel',end);if(!moved)this.selected=p.id;this.drag=null;this.render();};el.addEventListener('pointermove',move);el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);this.drag=p.id;}
 }
 if(!customElements.get(TIGO_PANEL_TAG))customElements.define(TIGO_PANEL_TAG,TigoSolarPanel);
-for(const legacyTag of ['tigo-solar-panel','tigo-solar-panel-v2-23-10','tigo-solar-panel-v2-23-11','tigo-solar-panel-v2-23-12','tigo-solar-panel-v2-23-13','tigo-solar-panel-v2-23-14','tigo-solar-panel-v2-23-15','tigo-solar-panel-v2-23-16','tigo-solar-panel-v2-23-17','tigo-solar-panel-v2-23-18','tigo-solar-panel-v2-23-19','tigo-solar-panel-v2-23-20','tigo-solar-panel-v2-23-20','tigo-solar-panel-v2-23-21','tigo-solar-panel-v2-23-22','tigo-solar-panel-v2-23-23','tigo-solar-panel-v2-23-24','tigo-solar-panel-v2-23-25','tigo-solar-panel-v2-23-26','tigo-solar-panel-v2-23-27','tigo-solar-panel-v2-23-28','tigo-solar-panel-v2-23-29','tigo-solar-panel-v2-23-30','tigo-solar-panel-v2-23-31','tigo-solar-panel-v2-23-32','tigo-solar-panel-v2-23-33','tigo-solar-panel-v2-23-34','tigo-solar-panel-v2-23-35','tigo-solar-panel-v2-23-36','tigo-solar-panel-v2-23-37','tigo-solar-panel-v2-23-38','tigo-solar-panel-v2-23-39','tigo-solar-panel-v2-23-40','tigo-solar-panel-v2-23-41','tigo-solar-panel-v2-23-42','tigo-solar-panel-v2-23-43','tigo-solar-panel-v2-23-44','tigo-solar-panel-v2-23-45']){
+for(const legacyTag of ['tigo-solar-panel','tigo-solar-panel-v2-23-10','tigo-solar-panel-v2-23-11','tigo-solar-panel-v2-23-12','tigo-solar-panel-v2-23-13','tigo-solar-panel-v2-23-14','tigo-solar-panel-v2-23-15','tigo-solar-panel-v2-23-16','tigo-solar-panel-v2-23-17','tigo-solar-panel-v2-23-18','tigo-solar-panel-v2-23-19','tigo-solar-panel-v2-23-20','tigo-solar-panel-v2-23-20','tigo-solar-panel-v2-23-21','tigo-solar-panel-v2-23-22','tigo-solar-panel-v2-23-23','tigo-solar-panel-v2-23-24','tigo-solar-panel-v2-23-25','tigo-solar-panel-v2-23-26','tigo-solar-panel-v2-23-27','tigo-solar-panel-v2-23-28','tigo-solar-panel-v2-23-29','tigo-solar-panel-v2-23-30','tigo-solar-panel-v2-23-31','tigo-solar-panel-v2-23-32','tigo-solar-panel-v2-23-33','tigo-solar-panel-v2-23-34','tigo-solar-panel-v2-23-35','tigo-solar-panel-v2-23-36','tigo-solar-panel-v2-23-37','tigo-solar-panel-v2-23-38','tigo-solar-panel-v2-23-39','tigo-solar-panel-v2-23-40','tigo-solar-panel-v2-23-41','tigo-solar-panel-v2-23-42','tigo-solar-panel-v2-23-43','tigo-solar-panel-v2-23-44','tigo-solar-panel-v2-23-45','tigo-solar-panel-v2-23-48']){
   if(!customElements.get(legacyTag))customElements.define(legacyTag,class extends TigoSolarPanel{});
 }
 
@@ -1239,7 +1308,7 @@ class TigoSolarCard extends TigoSolarPanel {
     this.roofZoom=100;
     if(config.panel)this.selected=config.panel;
     if(config.string)this.filter=config.string;
-    if(this.loaded)this.render();
+    if(this.loaded){this.render();if(['all','detail'].includes(this.viewMode))this.loadPanelTrend();}
   }
   static getConfigElement(){return document.createElement('tigo-solar-card-editor');}
   static getStubConfig(){return {view:'roof',size:100};}

@@ -14,22 +14,44 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from .archive import iso_timestamp
 from .const import DOMAIN, TREND_UNITS
 
 FIELDS = ("power", "voltage_in", "voltage_out", "current_in", "current_out", "temperature", "energy", "rssi", "duty_cycle", "timestamp", "node_serial", "gateway_address")
 PATTERN = re.compile(r"^sensor\.(?:tigotaptap|tigo)[_\-]([a-z]+[0-9]+)_(.+)$", re.I)
 
-def discover(hass):
-    groups = {}
+RS485_PATTERN = re.compile(r"^sensor\.panel_([a-z]+[0-9]+)_(.+)$", re.I)
+RS485_ALIASES = {"current": "current_in", "energy_today": "energy"}
+
+def discover(hass, source="auto"):
+    legacy, rs485 = {}, {}
+    registry = er.async_get(hass)
     for state in hass.states.async_all("sensor"):
-        m = PATTERN.match(state.entity_id)
-        if not m or m.group(2) not in FIELDS:
+        entity = state.entity_id
+        m = PATTERN.match(entity)
+        target = legacy
+        if not m:
+            m = RS485_PATTERN.match(entity)
+            target = rs485
+        if not m:
+            continue
+        field = m.group(2)
+        if target is rs485:
+            entry = registry.async_get(entity)
+            if entry is None or entry.platform != "tigo_rs485":
+                continue
+            field = RS485_ALIASES.get(field, field)
+        if field not in FIELDS:
             continue
         key = m.group(1).upper()
-        groups.setdefault(key, {"id": key, "string": re.match(r"[A-Z]+", key).group(0), "entities": {}, "x": None, "y": None})
-        groups[key]["entities"][m.group(2)] = state.entity_id
+        panel = target.setdefault(key, {"id": key, "string": re.match(r"[A-Z]+", key).group(0), "entities": {}, "x": None, "y": None})
+        if field not in panel["entities"] or m.group(2) == field:
+            panel["entities"][field] = entity
+    rs485 = {k: v for k, v in rs485.items() if "power" in v["entities"]}
+    groups = legacy if source == "legacy" else rs485 if source == "rs485" else {**rs485, **legacy}
     return sorted(groups.values(), key=lambda x: (x["string"], int(re.search(r"\d+", x["id"]).group())))
+
 
 def register(hass: HomeAssistant):
     websocket_api.async_register_command(hass, get_config)
@@ -44,10 +66,10 @@ def register(hass: HomeAssistant):
 async def get_config(hass, connection, msg):
     connection.send_result(msg["id"], hass.data[DOMAIN]["data"])
 
-@websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/discover"})
+@websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/discover", vol.Optional("source", default="auto"): vol.In(("auto", "legacy", "rs485"))})
 @websocket_api.async_response
 async def scan(hass, connection, msg):
-    connection.send_result(msg["id"], {"panels": discover(hass)})
+    connection.send_result(msg["id"], {"panels": discover(hass, msg.get("source", "auto"))})
 
 @websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/save", vol.Required("panels"): list, vol.Optional("settings"): dict})
 @websocket_api.async_response

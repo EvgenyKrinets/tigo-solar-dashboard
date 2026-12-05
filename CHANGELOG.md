@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.23.51
+
+- Added Tigo RS485 discovery and source selection (issue #1), with registry validation and legacy priority on collisions.
+- Mapped input current and daily energy; output current remains optional without fabricated readings.
+- Updated English, Russian and Hebrew UI and README; added regression tests for discovery.
+
 ## 2.23.50
 
 - Added a banner to GitHub and the HACS repository overview illustrating the panel color map, per-panel metrics, and historical comparison.

@@ -55,6 +55,24 @@ sensor.tigotaptap_a01_rssi
 
 In this example, `A` identifies the string and `01` the panel. Panel counts and string counts are not fixed. Other source integrations may need manual entity mapping.
 
+### Tigo RS485 support / Поддержка Tigo RS485 / תמיכה ב־Tigo RS485
+
+#### English
+
+Install and configure [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) separately. In the dashboard editor, choose **Panel source → Tigo RS485**, click **Find panels**, add detected panels and save. **Auto** detects both sources and prefers legacy mappings on matching panel IDs. Existing mappings are not replaced. RS485 entities must belong to the `tigo_rs485` integration in the HA entity registry. `sensor.panel_a1_current` maps to `current_in`; `sensor.panel_a1_energy_today` maps to `energy` (daily energy resets at midnight). Power is input power. Missing `current_out` is not replaced with zero or an estimate. Existing TapTap setups need no changes.
+
+#### Русский
+
+Установите и настройте [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) отдельно. В редакторе выберите **Источник панелей → Tigo RS485**, нажмите **Найти панели**, добавьте найденные панели и сохраните. **Авто** находит оба источника, при совпадении ID предпочитая прежний источник. Существующие привязки не заменяются. Датчики RS485 должны принадлежать интеграции `tigo_rs485` в реестре HA. `sensor.panel_a1_current` соответствует `current_in`, `sensor.panel_a1_energy_today` — `energy` (дневная энергия, сброс в полночь). Мощность — входная. Отсутствующий `current_out` не заменяется нулём или расчётом. Настройки TapTap менять не нужно.
+
+<div dir="rtl" lang="he">
+
+#### עברית
+
+יש להתקין ולהגדיר את [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) בנפרד. בעורך יש לבחור **מקור פאנלים → Tigo RS485**, ללחוץ על **איתור פאנלים**, להוסיף את הפאנלים ולשמור. מצב **אוטומטי** מאתר את שני המקורות ומעדיף את המקור הישן במקרה של מזהים זהים. שיוכים קיימים אינם מוחלפים. ישויות RS485 חייבות להשתייך לאינטגרציה `tigo_rs485` במרשם הישויות. החיישן `sensor.panel_a1_current` משויך ל־`current_in`, והחיישן `sensor.panel_a1_energy_today` ל־`energy` (אנרגיה יומית שמתאפסת בחצות). ההספק הוא הספק כניסה. ערך חסר של `current_out` לא יוחלף באפס או בחישוב. אין צורך לשנות הגדרות TapTap.
+
+</div>
+
 ## Installation with HACS
 
 Until this project is accepted into HACS's default catalog, add it as a custom integration repository:

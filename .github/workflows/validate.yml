@@ -46,3 +46,5 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check dashboard JavaScript
         run: node --check custom_components/tigo_solar_dashboard/frontend/tigo-dashboard.js
+      - name: Test frontend help, versions and resource upgrade
+        run: node --test tests/test_frontend.js

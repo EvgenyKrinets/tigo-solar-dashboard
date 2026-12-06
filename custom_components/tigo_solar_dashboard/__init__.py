@@ -46,9 +46,9 @@ async def async_setup_entry(hass: HomeAssistant, entry) -> bool:
         _LOGGER.exception("Could not migrate legacy roof image; dashboard will still load")
     panel_result = panel_custom.async_register_panel(
         hass,
-        webcomponent_name="tigo-solar-panel",
+        webcomponent_name="tigo-solar-panel-v2-23-53",
         frontend_url_path="tigo-solar",
-        module_url="/tigo_solar_dashboard/tigo-dashboard.js?v=2.23.52",
+        module_url="/tigo_solar_dashboard/tigo-dashboard.js?v=2.23.53",
         sidebar_title="Tigo Solar",
         sidebar_icon="mdi:solar-panel-large",
         require_admin=False,

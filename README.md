@@ -121,7 +121,15 @@ Releases are published on the [GitHub Releases page](https://github.com/EvgenyKr
 2. Restart Home Assistant and reload the Tigo Solar page.
 3. Select a panel. After the Recorder import finishes, check the archive start date in **Trend** and verify a few known readings using **Custom** or **Lifetime**. Use **Export → CSV** to check the original readings.
 
-If a frontend change appears stale, restart the Home Assistant mobile application or reload the browser. Report repeated update/cache problems in [Issues](https://github.com/EvgenyKrinets/tigo-solar-dashboard/issues).
+The version in the Tigo Solar header and in-app **Help** must match HACS. The full Dashboard card uses the same header; compact widgets show their version in the card editor. Open the Tigo Solar sidebar as an administrator to refresh the managed Lovelace JavaScript resource, then reload other dashboards. If the frontend remains stale, restart the Home Assistant mobile application or reload the browser. Report persistent problems in [Issues](https://github.com/EvgenyKrinets/tigo-solar-dashboard/issues).
+
+**Русский:** После обновления и перезапуска откройте Tigo Solar от имени администратора, затем обновите другие Dashboard. Версии в HACS, заголовке и «Справке» должны совпадать. Версия компактного виджета указана в его редакторе. Справка описывает источники, RS485 и архив.
+
+<div dir="rtl" lang="he">
+
+**עברית:** לאחר עדכון והפעלה מחדש, פתחו את Tigo Solar כמנהל ורעננו את לוחות הבקרה האחרים. הגרסה ב־HACS, בכותרת ובעזרה חייבת להתאים. הגרסה מוצגת גם בעורך הכרטיס הקומפקטי. העזרה כוללת הסבר על מקורות הנתונים, RS485 והארכיון.
+
+</div>
 
 ## Limitations and notes
 
@@ -134,6 +142,8 @@ If a frontend change appears stale, restart the Home Assistant mobile applicatio
 - [Report a bug or request a feature](https://github.com/EvgenyKrinets/tigo-solar-dashboard/issues)
 - [Download a release](https://github.com/EvgenyKrinets/tigo-solar-dashboard/releases)
 - [Source code](https://github.com/EvgenyKrinets/tigo-solar-dashboard)
+
+Maintainers must follow the [release checklist](docs/release-checklist.md), including reviewing all three UI languages and Help before bumping a version.
 
 Contributions and reproducible issue reports are welcome. Please include your Home Assistant version, dashboard release version, relevant logs and clear steps to reproduce a problem. Do not post credentials or private gateway data.
 

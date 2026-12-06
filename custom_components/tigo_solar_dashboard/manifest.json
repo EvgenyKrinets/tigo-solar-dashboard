@@ -16,5 +16,5 @@
   "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/EvgenyKrinets/tigo-solar-dashboard/issues",
-  "version": "2.23.52"
+  "version": "2.23.53"
 }

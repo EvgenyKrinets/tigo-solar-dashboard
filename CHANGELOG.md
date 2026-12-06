@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.23.53
+
+- Aligned the manifest, sidebar custom element, resource cache keys and displayed frontend version. Preserved legacy element names for existing dashboards.
+- Added versioned in-app Help in Russian, English and Hebrew, including RS485 mapping, optional Current Out, archive and upgrade guidance. Localized the Lovelace card editor using the Home Assistant language.
+- Added release consistency and frontend regression checks, a maintainer release checklist and a publication gate requiring successful validation of the current main commit.
+- Documentation review: README, in-app Help, widget translations and changelog updated; existing archive Help and HA config-flow translations reviewed and retained; stored settings and archive schema unchanged.
+
 ## 2.23.52
 
 - Fixed the dashboard's displayed frontend version and managed dashboard resource cache key, which still referenced 2.23.50 in release 2.23.51.

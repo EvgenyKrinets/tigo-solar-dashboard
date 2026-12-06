@@ -1,4 +1,4 @@
-const TIGO_FRONTEND_VERSION='2.23.50';
+const TIGO_FRONTEND_VERSION='2.23.52';
 const TIGO_PANEL_TAG='tigo-solar-panel-v2-23-49';
 class TigoSolarPanel extends HTMLElement {
   constructor() {

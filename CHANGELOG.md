@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.23.52
+
+- Fixed the dashboard's displayed frontend version and managed dashboard resource cache key, which still referenced 2.23.50 in release 2.23.51.
+- Added a regression test ensuring manifest, panel resource and JavaScript version numbers agree before release.
+- RS485 compatibility and existing panel mappings are unchanged.
+
 ## 2.23.51
 
 - Added Tigo RS485 discovery and source selection (issue #1), with registry validation and legacy priority on collisions.

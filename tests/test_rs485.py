@@ -28,6 +28,10 @@ class DiscoveryTest(unittest.TestCase):
             self.assertNotIn("current_out",p["entities"])
             self.assertEqual(p["entities"]["current_in"],f"sensor.panel_{p['id'].lower()}_current")
             self.assertEqual(p["entities"]["energy"],f"sensor.panel_{p['id'].lower()}_energy_today")
+    def test_shuffled_rs485_discovery(self):
+        order = [4,5,6,7,8,9,1,2,3,10,11,12]
+        ids = [f"sensor.panel_{s}{i}_power" for s in "ba" for i in order]
+        self.assertEqual([p["id"] for p in self.scan(ids, "rs485")], [f"{s}{i}" for s in "AB" for i in range(1,13)])
     def test_collision(self):
         ids = ["sensor.tigo_a1_power","sensor.panel_a1_power","sensor.panel_a1_current"]
         self.assertEqual(self.scan(ids)[0]["entities"],{"power":ids[0]})

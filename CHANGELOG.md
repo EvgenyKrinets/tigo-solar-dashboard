@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.23.54
+
+- Fix issue #1 follow-up: natural numeric panel ordering in the automatic roof layout and panel selectors, even when saved panels were added in multiple discovery sessions.
+- Preserve explicit roof coordinates, stored panel order, entity mappings, history, and legacy TapTap/RS485 compatibility. Existing panels do not require re-discovery.
+- Add regression coverage for the reported A4–A9, A1–A3, A10–A12 sequence, multiple strings, manual coordinates, and shuffled RS485 discovery.
+- Documentation review: updated README (also rendered by HACS) and dashboard Help in English, Russian and Hebrew; reviewed archive Help, widget editor and config-flow translations, which are unchanged. Updated all active version references and kept the previous sidebar alias.
+
 ## 2.23.53
 
 - Aligned the manifest, sidebar custom element, resource cache keys and displayed frontend version. Preserved legacy element names for existing dashboards.

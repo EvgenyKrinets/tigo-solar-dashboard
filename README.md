@@ -55,6 +55,14 @@ sensor.tigotaptap_a01_rssi
 
 In this example, `A` identifies the string and `01` the panel. Panel counts and string counts are not fixed. Other source integrations may need manual entity mapping.
 
+### Panel ordering / Сортировка панелей / מיון פאנלים
+
+**English:** Since v2.23.54, automatic roof layout and panel selectors use natural numeric order within each string (A1, A2, … A10, A11), including panels added in several discovery sessions. Existing manually positioned roof markers, sensor mappings and history are preserved. The same behavior applies to TapTap and RS485. No re-discovery is required for already mapped panels.
+
+**Русский:** Начиная с v2.23.54 автоматическая схема крыши и списки выбора используют числовой порядок внутри каждого стринга (A1, A2, … A10, A11), даже если панели добавлялись в несколько этапов. Ручные координаты, привязки датчиков и история сохраняются. Работает для TapTap и RS485. Повторное обнаружение уже привязанных панелей не требуется.
+
+**עברית:** החל מגרסה v2.23.54 הפריסה האוטומטית של הגג ורשימות הבחירה ממוינות לפי המספר בכל סטרינג (A1, A2, … A10, A11), גם אם הפאנלים נוספו במספר פעולות איתור. מיקומים ידניים, שיוכי חיישנים והיסטוריה נשמרים. המיון חל על TapTap ועל RS485. אין צורך לאתר מחדש פאנלים שכבר שויכו.
+
 ### Tigo RS485 support / Поддержка Tigo RS485 / תמיכה ב־Tigo RS485
 
 #### English

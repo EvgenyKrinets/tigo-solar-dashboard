@@ -32,6 +32,18 @@
 | **Home Assistant dashboard** | Open the dedicated Tigo Solar page or add widgets to Lovelace dashboards |
 | **Languages** | Russian, English and Hebrew (RTL) |
 
+## Roof history · v2.24.0
+
+**English** — Expand **Roof history** under the map. Choose a day, the 7 or 30 days ending on the selected date, or a custom range up to 366 days. Hover or drag to inspect all panels. Click to pin or unpin, lift your finger to pin, use ±1 min or the arrow keys for precision and ▶ to play. LIVE or closing the timeline restores current values. The curve estimates total available power. The map, totals and panel readings use the last archived value through the selected minute (up to 15 minutes old), or the last same-day energy reading. A dash means no usable reading. Dates follow the browser timezone.
+
+**Русский** — Раскройте **Историю крыши** под картой. Выберите день, 7 или 30 дней по указанную дату включительно либо свой период до 366 дней. Ведите мышью или пальцем по графику. Щелчок фиксирует или освобождает курсор. На телефоне отпустите палец для фиксации. Для точного выбора используйте ±1 мин или стрелки клавиатуры, для воспроизведения — ▶. Кнопка LIVE или сворачивание вернёт текущие данные. График показывает приблизительную сумму доступных мощностей. Карта, итоги и параметры панели используют последнее измерение до конца выбранной минуты давностью до 15 минут. Для энергии берётся последнее значение за этот день. Прочерк означает отсутствие данных. Время местное для браузера.
+
+<div dir="rtl" lang="he">
+
+**עברית** — פתחו את **היסטוריית הגג** מתחת למפה. בחרו יום, 7 או 30 ימים המסתיימים בתאריך הנבחר, או טווח מותאם של עד 366 ימים. עברו על הגרף בעכבר או גררו באצבע. לחיצה מקבעת את הזמן ולחיצה נוספת משחררת אותו. בטלפון הרימו את האצבע לקיבוע. לדילוג בדקה השתמשו בכפתורים או במקשי החצים. לחצו על ▶ לניגון ועל LIVE או סגרו את הגרף לחזרה לזמן אמת. הגרף מציג אומדן של סכום ההספקים הזמינים. המפה, הסיכומים ופרטי הפאנל מציגים את הקריאה האחרונה עד סוף הדקה שנבחרה, עד 15 דקות אחורה. באנרגיה מוצגת הקריאה האחרונה מאותו יום. מקף מציין שאין נתונים. השעות לפי אזור הזמן של הדפדפן.
+
+</div>
+
 ## Requirements
 
 - Home Assistant **2026.1 or newer**, as declared by HACS metadata. CI tests HA Core 2026.1.3 and 2026.12.2.

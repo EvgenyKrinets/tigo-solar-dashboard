@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.24.0
+
+- **Roof history** — expand the timeline under the roof, hover or drag to see all mapped panels at one minute. Pin a time, step by one minute, play, or return to LIVE. Available on desktop and touch devices in the sidebar and roof/full cards.
+- **История крыши** — проведите по графику под картой, чтобы увидеть показания всех панелей за выбранную минуту. Доступны фиксация времени, шаг ±1 мин, воспроизведение и LIVE.
+- **היסטוריית הגג** — עברו על הגרף בעכבר או גררו באצבע כדי לצפות בכל הפאנלים בדקה שנבחרה. אפשר לקבע זמן, להתקדם בדקה, להפעיל ניגון ולחזור למצב LIVE.
+- The overview estimates available power. A separate bounded archive query returns last readings through each minute, with a 15-minute freshness limit except for same-day energy. Missing values remain blank. Added duty cycle history where mapped. Existing permissions, mappings, archive format and retention are unchanged.
+- After upgrading through HACS, restart Home Assistant, open Tigo Solar as administrator and reload your dashboards.
+- Documentation review: updated README, Dashboard Help and archive Help in English, Russian and Hebrew. Reviewed RTL, existing banner, widget editor, managed resource refresh and config-flow strings. No new editor settings. Preserved legacy element aliases.
+
 ## 2.23.55
 
 - Fix mixed manual/automatic roof layout: reserve manual marker footprints, including rotation, before choosing automatic slots; preserve saved positions and show a warning for layouts too crowded to fit.

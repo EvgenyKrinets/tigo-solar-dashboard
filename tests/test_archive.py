@@ -16,6 +16,18 @@ class ArchiveTest(unittest.TestCase):
         self.archive = Archive(self.path)
         self.archive.initialize()
 
+    def test_roof_window_raw_last_per_minute_and_preceding_state(self):
+        minute = 60 * SECOND
+        start = 100 * minute
+        self.archive.write([("a", start + offset, value) for offset, value in [
+            (-minute, 1), (-1, 2), (0, 3), (minute - 1, 4),
+            (minute, 0), (2 * minute, 99),
+        ]])
+        result = self.archive.roof_window(["a", "b"], start, start + 2 * minute)
+        self.assertEqual([p["v"] for p in result["series"]["a"]], [2, 4, 0])
+        self.assertEqual(result["series"]["b"], [])
+        self.assertFalse(result["reduced"])
+
     def test_original_precision_and_duplicate_import_after_reopen(self):
         entity = "sensor.tigo_a1_power"
         first = 1_790_000_000 * SECOND + 123456

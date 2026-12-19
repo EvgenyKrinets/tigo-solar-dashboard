@@ -147,3 +147,56 @@ test('RSSI raw and dBm are separate in live readings, trend and aggregate statis
   panel._hass.states['sensor.renamed'].attributes.unit_of_measurement='dB';
   assert.equal(panel.fieldUnit('rssi',a),'dB');
 });
+test('roof history uses last minute samples, respects midnight, gaps and zero',()=>{
+  const p=Object.create(Panel.prototype),t=+new Date(2026,11,19,0,5);
+  const a={id:'A01',entities:{power:'sensor.a',energy:'sensor.e'}};
+  p._hass={states:{'sensor.a':{state:'500'},'sensor.e':{state:'8'}}};
+  const series=[
+    {panel:'A01',metric:'power',points:[{t:t+59999,v:0},{t:t+60000,v:200}]},
+    {panel:'A01',metric:'energy',points:[{t:t-360000,v:8}]},
+    {panel:'A02',metric:'energy',points:[{t:t-60000,v:1.5}]},
+    {panel:'A02',metric:'temperature',points:[{t:t-960000,v:30}]}
+  ];
+  p.replay={cursor:t,values:p.roofReadings(series,t)};
+  assert.equal(p.num(a,'power'),0);
+  assert.equal(p.num(a,'energy'),null);
+  assert.equal(p.num({id:'A02'},'energy'),1.5);
+  assert.equal(p.num({id:'A02'},'temperature'),null);
+  p.replay.cursor=null;
+  assert.equal(p.num(a,'power'),500);
+});
+test('roof overview averages within panels before summation, leaves gaps empty',()=>{
+  const p=Object.create(Panel.prototype);
+  const bins=p.roofBuckets([{points:[{t:1,v:10},{t:2,v:30}]},{points:[{t:1,v:50}]}],{start:0,end:120000});
+  assert.deepEqual([...bins],[70,null]);
+});
+test('localized roof controls use separate dates and retain old sidebar tag',()=>{
+  assert(registry.has('tigo-solar-panel-v2-23-55'));
+  const p=Object.create(Panel.prototype);
+  p.viewMode='roof';p.data={panels:[{}]};
+  for(const [lang,title] of [['en','Roof history'],['ru','История крыши'],['he','היסטוריית הגג']]){
+    p.language=lang;
+    assert(p.roofTimeline().includes(title));
+    assert(p.archiveHelp().includes('15'));
+  }
+  const range=p.roofBounds({mode:'week',to:'2025-01-10'});
+  assert.equal(p.localDateInput(range.start),'2025-01-04');
+  assert.equal(p.localDateInput(range.end),'2025-01-11');
+  assert.equal(p.roofBounds({mode:'custom',from:'2025-01-10',to:'2025-01-09'}),null);
+  p.editorOpen=true;assert.equal(p.roofTimeline(),'');
+});
+test('a slow roof response cannot replace a newer cursor or LIVE',async()=>{
+  const p=Object.create(Panel.prototype);
+  const r=p.replay={cache:new Map(),cursor:60000,pending:60000,width:60000};
+  p.data={panels:[{id:'A01',entities:{power:'sensor.a'}}]};
+  let done;
+  p.call=()=>new Promise(resolve=>{done=resolve;});
+  p.paintRoofTime=()=>{};p.updateLive=()=>{};
+  const first=p.fetchRoofWindow(r);
+  r.pending=r.cursor=120000;
+  done({series:[]});await first;
+  assert.equal(r.pending,120000);
+  r.pending=r.cursor=null;
+  done({series:[]});await Promise.resolve();
+  assert.equal(r.values,undefined);
+});

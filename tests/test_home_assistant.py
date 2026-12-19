@@ -109,6 +109,16 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
                     {"t": old / 1000, "v": 42.12345},
                     {"t": recent / 1000, "v": 51.23456},
                 ])
+                minute = recent // 60_000_000 * 60_000
+                window = {**request, "type": "tigo_dashboard/history", "roof_window": True,
+                          "start": minute, "end": minute + 60_000}
+                await ws.send_json({"id": 2, **window})
+                response = await ws.receive_json()
+                self.assertTrue(response["success"], response)
+                points = response["result"]["series"][0]["points"]
+                self.assertEqual(points[-1], {"t": recent // 1000, "v": 51.23456})
+                await ws.send_json({"id": 3, **window, "end": minute + 31 * 60_000})
+                self.assertFalse((await ws.receive_json())["success"])
             async with client.post(url, json=request, headers=headers) as response:
                 self.assertEqual(response.status, 200)
                 data = list(csv.DictReader(io.StringIO((await response.read()).decode("utf-8-sig"))))

@@ -76,6 +76,28 @@ class Archive:
                 for entity in entities
             }
 
+    def roof_window(self, entities, start: int, end: int):
+        """One last raw value per minute plus the preceding state for each entity."""
+        minute = 60 * SECOND
+        series = {}
+        with self.connect() as db:
+            db.execute("BEGIN")
+            for entity in entities:
+                previous = db.execute("""
+                    SELECT stamp, value FROM samples
+                    WHERE entity = ? AND stamp < ? ORDER BY stamp DESC LIMIT 1
+                """, (entity, start)).fetchall()
+                # SQLite takes bare columns from the row containing the sole MAX.
+                # The primary key guarantees unique timestamps for each entity.
+                rows = db.execute("""
+                    SELECT max(stamp), value FROM samples
+                    WHERE entity = ? AND stamp >= ? AND stamp < ?
+                    GROUP BY stamp / ? ORDER BY max(stamp)
+                """, (entity, start, end, minute)).fetchall()
+                series[entity] = [{"t": stamp // 1000, "v": value}
+                                  for stamp, value in previous + rows]
+        return {"series": series, "start": start // 1000, "reduced": False}
+
     def trend(self, entities, start: int, end: int, series_count: int):
         """Limit chart points in SQLite, keeping raw rows for CSV export."""
         with self.connect() as db:

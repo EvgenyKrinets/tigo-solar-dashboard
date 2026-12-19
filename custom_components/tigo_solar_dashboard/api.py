@@ -408,6 +408,7 @@ def history_selection(data, user, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): "tigo_dashboard/history",
     **HISTORY_REQUEST,
+    vol.Optional("roof_window"): bool,
 })
 @websocket_api.async_response
 async def get_history(hass, connection, msg):
@@ -423,10 +424,19 @@ async def get_history(hass, connection, msg):
     history = context["history"]
     entities = tuple(dict.fromkeys(selection.values()))
     status = history.import_status
+    start, end = msg["start"], msg["end"]
+    if msg.get("roof_window"):
+        minutes = (end - start) // 60000
+        if (start % 60000 or end % 60000 or minutes > 30
+                or (minutes + 1) * len(selection) > 48000):
+            connection.send_error(msg["id"], "invalid", "Invalid roof window")
+            return
+        await history.flush()
+        query = (history.archive.roof_window, entities, start * 1000, end * 1000)
+    else:
+        query = (history.archive.trend, entities, start * 1000, end * 1000, len(selection))
     async with history.query_lock:
-        result = await hass.async_add_executor_job(
-            history.archive.trend, entities, msg["start"] * 1000, msg["end"] * 1000, len(selection)
-        )
+        result = await hass.async_add_executor_job(*query)
     series = result.pop("series")
     result["series"] = [
         {"panel": panel, "metric": key, "points": series[entity]}

@@ -9,5 +9,6 @@ TREND_UNITS = {
     "temperature": "°C",
     "energy": "kWh",
     "rssi": "dBm",
+    "duty_cycle": "%",
 }
 TREND_FIELDS = frozenset(TREND_UNITS)

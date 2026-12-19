@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
-from custom_components.tigo_solar_dashboard.api import discover, FIELDS
+from custom_components.tigo_solar_dashboard.api import discover, FIELDS, with_source_metadata, history_unit
 
 class DiscoveryTest(unittest.TestCase):
     def scan(self, ids, source="auto", overrides=None):
@@ -59,3 +59,43 @@ class DiscoveryTest(unittest.TestCase):
     def test_empty_or_unrelated(self):
         self.assertEqual(self.scan([]),[])
         self.assertEqual(self.scan(["sensor.panel_a1_temperature","sensor.other_a1_power"]),[])
+
+    def test_slugified_labels_and_foreign_suffixes(self):
+        ids = ["sensor.panel_a_12_power", "sensor.panel_dach_links_3_power",
+               "sensor.panel_dach_links_3_voltage_in", "sensor.panel_roof_power",
+               "sensor.panel_dach_links_3_current", "sensor.panel_fake_1_power",
+               "sensor.panel_dach_links_3_energy_today", "sensor.panel_a_12_bad_field"]
+        found = self.scan(ids, "rs485", {"sensor.panel_fake_1_power": "mqtt"})
+        self.assertEqual([p["id"] for p in found], ["A_12", "DACH_LINKS_3", "ROOF"])
+        self.assertEqual([p["string"] for p in found], ["A", "DACH_LINKS", "Other"])
+        self.assertEqual(found[1]["entities"], {
+            "power": ids[1], "voltage_in": ids[2], "current_in": ids[4], "energy": ids[6]
+        })
+
+    def test_legacy_and_slugs_do_not_collide(self):
+        ids = ["sensor.tigo_a12_power", "sensor.panel_a_12_power",
+               "sensor.panel_a12_power"]
+        found = self.scan(ids)
+        self.assertEqual({p["id"]: p["entities"]["power"] for p in found},
+                         {"A12": ids[0], "A_12": ids[1]})
+
+    def test_source_metadata_is_not_persisted(self):
+        saved = {"panels": [{"id": "A1", "entities": {"power": "sensor.renamed",
+                            "rssi": "sensor.legacy_rssi"}, "x": 8, "y": 12}]}
+        registry = NS(async_get=lambda i: NS(platform="tigo_rs485") if i=="sensor.renamed" else None)
+        with patch("custom_components.tigo_solar_dashboard.api.er.async_get", return_value=registry):
+            result = with_source_metadata(NS(), saved)
+        self.assertEqual(result["panels"][0]["rs485Fields"], ["power"])
+        self.assertNotIn("rs485Fields", saved["panels"][0])
+        self.assertEqual(result["panels"][0]["x"], 8)
+
+    def test_rssi_csv_units_derive_from_actual_source(self):
+        state = NS(attributes={})
+        hass = NS(states=NS(get=lambda _: state))
+        registry = NS(async_get=lambda i: NS(platform="tigo_rs485") if i=="sensor.renamed" else None)
+        with patch("custom_components.tigo_solar_dashboard.api.er.async_get", return_value=registry):
+            self.assertEqual(history_unit(hass, "rssi", "sensor.renamed"), "")
+            self.assertEqual(history_unit(hass, "rssi", "sensor.legacy"), "dBm")
+            state.attributes["unit_of_measurement"] = "dB"
+            self.assertEqual(history_unit(hass, "rssi", "sensor.renamed"), "dB")
+            self.assertEqual(history_unit(hass, "power", "sensor.renamed"), "W")

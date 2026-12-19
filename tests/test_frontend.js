@@ -12,7 +12,7 @@ const Panel=registry.get('tigo-solar-panel-v'+version.replace(/\./g,'-'));
 const url='/tigo_solar_dashboard/tigo-dashboard.js?v='+version;
 test('current and legacy custom elements remain available',()=>{
   assert(Panel);
-  for(const name of ['tigo-solar-panel','tigo-solar-panel-v2-23-49','tigo-solar-panel-v2-23-52','tigo-solar-panel-v2-23-53','tigo-solar-card','tigo-solar-dashboard-card','tigo-solar-roof-wide','tigo-solar-card-editor'])assert(registry.has(name),name);
+  for(const name of ['tigo-solar-panel','tigo-solar-panel-v2-23-49','tigo-solar-panel-v2-23-52','tigo-solar-panel-v2-23-53','tigo-solar-panel-v2-23-54','tigo-solar-card','tigo-solar-dashboard-card','tigo-solar-roof-wide','tigo-solar-card-editor'])assert(registry.has(name),name);
 });
 test('Help shows current version and localized guidance',()=>{
   for(const [lang,title] of [['ru','Справка'],['en','Help'],['he','עזרה']]){
@@ -77,4 +77,73 @@ test('trend selector displays the same natural numeric order in all languages',(
     const html=panel.trendPanelPicker();
     assert.deepEqual(Array.from(html.matchAll(/data-trend-panel="([^"]+)"/g),m=>m[1]),Array.from({length:12},(_,i)=>'A'+(i+1)));
   }
+});
+
+function fixture(panels,states={},settings={}){
+  const panel=Object.create(Panel.prototype);
+  panel.language='en';
+  panel.data={panels,settings};panel._hass={states};panel.ensureSettings();
+  panel.summarySelection={strings:[],panels:[]};
+  panel.panelTrendSelection=[];panel.panelTrendPanels=[];panel.panelTrendCache=new Map();
+  return panel;
+}
+test('mixed manual and automatic layout never assigns the reported occupied position',()=>{
+  const original=[{id:'A4',string:'A',x:8,y:12,entities:{}},{id:'A1',string:'A',x:null,y:null,entities:{}}];
+  const panel=fixture(original);
+  const before=JSON.stringify(original);
+  const {positions,overflow}=panel.roofPositions();
+  assert.equal(positions.get('A4').x,8);assert.equal(positions.get('A4').y,12);
+  assert.notEqual(JSON.stringify(positions.get('A1')),JSON.stringify(positions.get('A4')));
+  assert.equal(overflow.length,0);
+  assert.equal(JSON.stringify(original),before);
+  const html=panel.marker(original[1],positions.get('A1'));
+  assert(html.includes('left:'+positions.get('A1').x+'%;top:'+positions.get('A1').y+'%'));
+});
+test('mixed layout reserves nearby rotated footprints and preserves partial coordinates',()=>{
+  const original=[{id:'A4',string:'A',x:9,y:12,entities:{}},{id:'A1',string:'A',x:null,y:null,entities:{}},
+                  {id:'A2',string:'A',x:8,y:null,entities:{}}];
+  const panel=fixture(original,{}, {panelStyles:{A4:{width:180,height:100,rotation:45}}});
+  const before=JSON.stringify(original);
+  const {positions,overflow}=panel.roofPositions();
+  assert.equal(overflow.length,0);
+  assert.equal(positions.get('A2').x,8);
+  assert.notEqual(positions.get('A2').y,12);
+  assert.notEqual(positions.get('A1').x,8);
+  assert.equal(JSON.stringify(original),before);
+});
+test('48 unmapped panels have unique in-bounds positions, independent of stored order',()=>{
+  const input=Array.from({length:48},(_,i)=>({id:'A'+(48-i),string:'A',x:null,y:null,entities:{}}));
+  const panel=fixture(input),{positions,overflow}=panel.roofPositions();
+  assert.equal(overflow.length,0);
+  assert.equal(new Set(Array.from(positions.values(),p=>p.x+','+p.y)).size,48);
+  for(const p of positions.values())assert(p.x>=0&&p.x<=100&&p.y>=0&&p.y<=100);
+  assert.equal(positions.get('A1').x,8);
+});
+test('dense layouts report insufficient space instead of hiding the condition',()=>{
+  const input=Array.from({length:10},(_,i)=>({id:'A'+i,string:'A',x:null,y:null,entities:{}}));
+  const panel=fixture(input,{}, {markerWidth:220,markerHeight:180});
+  assert(panel.roofPositions(panel.orderedPanels(),300,200,1).overflow.length>0);
+});
+test('RS485 zero is unconfirmed without live telemetry; legacy zero remains online',()=>{
+  const rs={id:'A1',string:'A',entities:{power:'sensor.p',temperature:'sensor.t',rssi:'sensor.r'},rs485Fields:['power','temperature','rssi']};
+  const legacy={id:'A2',string:'A',entities:{power:'sensor.l'}};
+  const panel=fixture([rs,legacy],{'sensor.p':{state:'0'},'sensor.t':{state:'unknown'},'sensor.r':{state:'unknown'},'sensor.l':{state:'0'}});
+  assert.equal(panel.panelStatus(rs),'unconfirmed');assert.equal(panel.panelStatus(legacy),'online');
+  assert.equal(panel.onlineText([rs,legacy]),'1 / 2 · 1 unconfirmed');
+  panel._hass.states['sensor.t'].state='25';assert.equal(panel.panelStatus(rs),'online');
+  panel._hass.states['sensor.p'].state='unavailable';assert.equal(panel.panelStatus(rs),'offline');
+});
+test('RSSI raw and dBm are separate in live readings, trend and aggregate statistics',()=>{
+  const a={id:'A1',string:'A',entities:{power:'sensor.p',rssi:'sensor.renamed'},rs485Fields:['power','rssi']};
+  const b={id:'B1',string:'B',entities:{power:'sensor.b',rssi:'sensor.old'}};
+  const panel=fixture([a,b],{'sensor.p':{state:'42'},'sensor.b':{state:'12'},'sensor.renamed':{state:'111',attributes:{}},'sensor.old':{state:'-60',attributes:{}}},{markerFields:['rssi'],summaryMetrics:['rssi']});
+  assert.equal(panel.fieldUnit('rssi',a),'raw');assert.equal(panel.fieldUnit('rssi',b),'dBm');
+  assert(panel.marker(a,{x:8,y:12}).includes('111 raw'));
+  assert(panel.marker(b,{x:19,y:12}).includes('-60 dBm'));
+  const summary=panel.summaryDetail();
+  assert(summary.includes('RSSI · raw'));assert(summary.includes('RSSI · dBm'));
+  panel.selected='A1';panel.panelTrendPanels=['A1','B1'];panel.panelTrendSelection=['rssi'];
+  assert.deepEqual(Array.from(panel.trendActiveSeries(),s=>s.unit),['raw','dBm']);
+  panel._hass.states['sensor.renamed'].attributes.unit_of_measurement='dB';
+  assert.equal(panel.fieldUnit('rssi',a),'dB');
 });

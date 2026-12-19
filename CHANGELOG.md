@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.23.55
+
+- Fix mixed manual/automatic roof layout: reserve manual marker footprints, including rotation, before choosing automatic slots; preserve saved positions and show a warning for layouts too crowded to fit.
+- Support registry-validated RS485 slugified labels such as A_12 and DACH_LINKS_3; keep existing IDs and legacy discovery priority.
+- Use source-aware RSSI units for readings, trends, statistics and CSV. Keep raw and dBm statistics separate; do not fabricate output current.
+- Distinguish unconfirmed zero-power RS485 sensors from confirmed online panels without treating every zero as a connection failure.
+- Add targeted regression tests and a CI matrix for HA Core 2026.1.3 and 2026.12.2; upgrade checkout/setup-python actions.
+- Documentation review: README and built-in Dashboard Help updated in English, Russian and Hebrew; archive Help clarifies raw RSSI CSV units; widget editor and config-flow translations reviewed and retained. Updated version references and preserved all prior sidebar aliases. Storage schema and archived readings unchanged.
+
 ## 2.23.54
 
 - Fix issue #1 follow-up: natural numeric panel ordering in the automatic roof layout and panel selectors, even when saved panels were added in multiple discovery sessions.

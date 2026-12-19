@@ -21,8 +21,22 @@ from .const import DOMAIN, TREND_UNITS
 FIELDS = ("power", "voltage_in", "voltage_out", "current_in", "current_out", "temperature", "energy", "rssi", "duty_cycle", "timestamp", "node_serial", "gateway_address")
 PATTERN = re.compile(r"^sensor\.(?:tigotaptap|tigo)[_\-]([a-z]+[0-9]+)_(.+)$", re.I)
 
-RS485_PATTERN = re.compile(r"^sensor\.panel_([a-z]+[0-9]+)_(.+)$", re.I)
 RS485_ALIASES = {"current": "current_in", "energy_today": "energy"}
+# Match a supported suffix from the end, not the first underscore in the label.
+# The upstream integration slugifies labels (e.g. A-12 -> a_12).
+_RS485_SUFFIXES = "|".join(sorted((*FIELDS, *RS485_ALIASES), key=len, reverse=True))
+RS485_PATTERN = re.compile(r"^sensor\.panel_([a-z0-9_]+)_(" + _RS485_SUFFIXES + r")$", re.I)
+
+
+def is_rs485(registry, entity):
+    entry = registry.async_get(entity) if entity else None
+    return entry is not None and entry.platform == "tigo_rs485"
+
+
+def _natural(value):
+    return tuple(int(part) if i % 2 else part.casefold()
+                 for i, part in enumerate(re.split(r"(\d+)", value)))
+
 
 def discover(hass, source="auto"):
     legacy, rs485 = {}, {}
@@ -36,21 +50,53 @@ def discover(hass, source="auto"):
             target = rs485
         if not m:
             continue
-        field = m.group(2)
+        raw_field = m.group(2).lower()
+        field = raw_field
         if target is rs485:
-            entry = registry.async_get(entity)
-            if entry is None or entry.platform != "tigo_rs485":
+            if not is_rs485(registry, entity):
                 continue
-            field = RS485_ALIASES.get(field, field)
+            field = RS485_ALIASES.get(raw_field, raw_field)
         if field not in FIELDS:
             continue
         key = m.group(1).upper()
-        panel = target.setdefault(key, {"id": key, "string": re.match(r"[A-Z]+", key).group(0), "entities": {}, "x": None, "y": None})
-        if field not in panel["entities"] or m.group(2) == field:
+        if len(key) > 64 or not key.strip("_"):
+            continue
+        # Keep old IDs exactly (A01 stays A01). Infer a string from the label;
+        # RS485 labels without a numeric suffix can be grouped manually.
+        string = (re.sub(r"[_]*\d+$", "", key).strip("_")
+                  if re.search(r"\d+$", key) else "") or "Other"
+        panel = target.setdefault(key, {"id": key, "string": string[:32], "entities": {}, "x": None, "y": None})
+        if field not in panel["entities"] or raw_field == field:
             panel["entities"][field] = entity
     rs485 = {k: v for k, v in rs485.items() if "power" in v["entities"]}
     groups = legacy if source == "legacy" else rs485 if source == "rs485" else {**rs485, **legacy}
-    return sorted(groups.values(), key=lambda x: (x["string"], int(re.search(r"\d+", x["id"]).group())))
+    return sorted(groups.values(), key=lambda x: (_natural(x["string"]), _natural(x["id"]), x["id"]))
+
+
+def with_source_metadata(hass, data):
+    """Derive source from the registry for the client, never persist metadata."""
+    registry = er.async_get(hass)
+    return {
+        **data,
+        "panels": [
+            {**panel, "rs485Fields": [
+                field for field, entity in panel.get("entities", {}).items()
+                if is_rs485(registry, entity)
+            ]}
+            for panel in data["panels"]
+        ],
+    }
+
+
+def history_unit(hass, key, entity):
+    """RSSI from RS485 is raw/unitless; retain legacy units as a fallback."""
+    if key != "rssi":
+        return TREND_UNITS[key]
+    state = hass.states.get(entity)
+    unit = state.attributes.get("unit_of_measurement") if state else None
+    if isinstance(unit, str) and unit:
+        return unit
+    return "" if is_rs485(er.async_get(hass), entity) else TREND_UNITS[key]
 
 
 def register(hass: HomeAssistant):
@@ -64,12 +110,12 @@ def register(hass: HomeAssistant):
 @websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/get"})
 @websocket_api.async_response
 async def get_config(hass, connection, msg):
-    connection.send_result(msg["id"], hass.data[DOMAIN]["data"])
+    connection.send_result(msg["id"], with_source_metadata(hass, hass.data[DOMAIN]["data"]))
 
 @websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/discover", vol.Optional("source", default="auto"): vol.In(("auto", "legacy", "rs485"))})
 @websocket_api.async_response
 async def scan(hass, connection, msg):
-    connection.send_result(msg["id"], {"panels": discover(hass, msg.get("source", "auto"))})
+    connection.send_result(msg["id"], with_source_metadata(hass, {"panels": discover(hass, msg.get("source", "auto"))}))
 
 @websocket_api.websocket_command({vol.Required("type"): "tigo_dashboard/save", vol.Required("panels"): list, vol.Optional("settings"): dict})
 @websocket_api.async_response
@@ -212,7 +258,7 @@ async def save(hass, connection, msg):
     current["panels"] = clean
     await hass.data[DOMAIN]["store"].async_save(current)
     hass.data[DOMAIN]["history"].update_entities(current)
-    connection.send_result(msg["id"], current)
+    connection.send_result(msg["id"], with_source_metadata(hass, current))
 
 def _private_roof_folder(hass):
     return Path(hass.config.path(".storage", "tigo_solar_dashboard_roofs"))
@@ -437,6 +483,7 @@ class HistoryCsvView(HomeAssistantView):
         end = msg["end"] * 1000
         for (panel, key), entity in selection.items():
             cursor = msg["start"] * 1000
+            unit = history_unit(self.hass, key, entity)
             while cursor < end:
                 async with history.query_lock:
                     rows = await self.hass.async_add_executor_job(
@@ -445,7 +492,7 @@ class HistoryCsvView(HomeAssistantView):
                 if not rows:
                     break
                 chunk = _csv_chunk(
-                    (iso_timestamp(stamp), panel, key, value, TREND_UNITS[key])
+                    (iso_timestamp(stamp), panel, key, value, unit)
                     for stamp, value in rows
                 )
                 await response.write(chunk)

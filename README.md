@@ -34,7 +34,7 @@
 
 ## Requirements
 
-- Home Assistant **2026.1 or newer**, as currently declared by this project's HACS metadata.
+- Home Assistant **2026.1 or newer**, as declared by HACS metadata. CI tests HA Core 2026.1.3 and 2026.12.2.
 - An existing source of Tigo optimizer sensors in Home Assistant.
 - HACS for simple installation and future updates (recommended).
 
@@ -63,21 +63,37 @@ In this example, `A` identifies the string and `01` the panel. Panel counts and 
 
 **עברית:** החל מגרסה v2.23.54 הפריסה האוטומטית של הגג ורשימות הבחירה ממוינות לפי המספר בכל סטרינג (A1, A2, … A10, A11), גם אם הפאנלים נוספו במספר פעולות איתור. מיקומים ידניים, שיוכי חיישנים והיסטוריה נשמרים. המיון חל על TapTap ועל RS485. אין צורך לאתר מחדש פאנלים שכבר שויכו.
 
+**v2.23.55 — English:** automatic markers avoid already occupied positions, including the footprints of rotated manual markers. Manual positions, saved order and mappings are unchanged. If the roof is too crowded at the current marker size, a warning is shown; reduce marker size or position the remaining panels manually.
+
+**v2.23.55 — Русский:** автоматические маркеры обходят занятые места, учитывая размеры и поворот ручных маркеров. Ручные координаты, сохранённый порядок и привязки не меняются. Если все маркеры не помещаются без наложения, появится предупреждение: уменьшите размер или разместите оставшиеся панели вручную.
+
+<div dir="rtl" lang="he">
+
+**v2.23.55 — עברית:** סמנים אוטומטיים נמנעים ממקומות תפוסים ומתחשבים בגודל ובסיבוב של סמנים ידניים. המיקומים הידניים, הסדר השמור והשיוכים אינם משתנים. אם אין די מקום ללא חפיפה, תוצג אזהרה: הקטינו את הסמנים או מקמו את הפאנלים הנותרים ידנית.
+
+</div>
+
 ### Tigo RS485 support / Поддержка Tigo RS485 / תמיכה ב־Tigo RS485
 
 #### English
 
 Install and configure [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) separately. In the dashboard editor, choose **Panel source → Tigo RS485**, click **Find panels**, add detected panels and save. **Auto** detects both sources and prefers legacy mappings on matching panel IDs. Existing mappings are not replaced. RS485 entities must belong to the `tigo_rs485` integration in the HA entity registry. `sensor.panel_a1_current` maps to `current_in`; `sensor.panel_a1_energy_today` maps to `energy` (daily energy resets at midnight). Power is input power. Missing `current_out` is not replaced with zero or an estimate. Existing TapTap setups need no changes.
 
+Since v2.23.55, discovery accepts slugified labels such as `A_12` and `DACH_LINKS_3` without renaming existing IDs. String names are inferred from the numeric suffix; labels without one use Other. RSSI with no declared unit is a raw diagnostic value (CSV unit is blank); enable the sensor in HA if needed. Raw and dBm values are not combined in summary statistics. RS485 can report zero power when messages stop: a zero without confirming temperature/RSSI telemetry is shown as connection unconfirmed, not as a proven fault. Numeric energy and power readings are retained unchanged.
+
 #### Русский
 
 Установите и настройте [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) отдельно. В редакторе выберите **Источник панелей → Tigo RS485**, нажмите **Найти панели**, добавьте найденные панели и сохраните. **Авто** находит оба источника, при совпадении ID предпочитая прежний источник. Существующие привязки не заменяются. Датчики RS485 должны принадлежать интеграции `tigo_rs485` в реестре HA. `sensor.panel_a1_current` соответствует `current_in`, `sensor.panel_a1_energy_today` — `energy` (дневная энергия, сброс в полночь). Мощность — входная. Отсутствующий `current_out` не заменяется нулём или расчётом. Настройки TapTap менять не нужно.
+
+С v2.23.55 обнаружение поддерживает преобразованные имена вроде `A_12` и `DACH_LINKS_3`, не переименовывая существующие ID. Стринг определяется по имени перед числовым суффиксом; имена без него относятся к Other. RSSI без указанной единицы — исходное диагностическое значение (единица в CSV пустая); при необходимости включите датчик в HA. Исходные значения и dBm не объединяются в статистике. RS485 может сообщать 0 W при прекращении сообщений: нулевая мощность без подтверждающих данных температуры/RSSI означает неподтверждённую связь, а не доказанный обрыв. Числовые данные мощности и энергии сохраняются без изменений.
 
 <div dir="rtl" lang="he">
 
 #### עברית
 
 יש להתקין ולהגדיר את [ha-tigo-rs485](https://github.com/Zwer2k/ha-tigo-rs485) בנפרד. בעורך יש לבחור **מקור פאנלים → Tigo RS485**, ללחוץ על **איתור פאנלים**, להוסיף את הפאנלים ולשמור. מצב **אוטומטי** מאתר את שני המקורות ומעדיף את המקור הישן במקרה של מזהים זהים. שיוכים קיימים אינם מוחלפים. ישויות RS485 חייבות להשתייך לאינטגרציה `tigo_rs485` במרשם הישויות. החיישן `sensor.panel_a1_current` משויך ל־`current_in`, והחיישן `sensor.panel_a1_energy_today` ל־`energy` (אנרגיה יומית שמתאפסת בחצות). ההספק הוא הספק כניסה. ערך חסר של `current_out` לא יוחלף באפס או בחישוב. אין צורך לשנות הגדרות TapTap.
+
+החל מ־v2.23.55 האיתור תומך במזהים כגון `A_12` ו־`DACH_LINKS_3`, ללא שינוי מזהים קיימים. שם הסטרינג נגזר מהשם שלפני הסיומת המספרית; שמות ללא סיומת כזו משויכים ל־Other. RSSI ללא יחידה מוגדרת הוא ערך אבחון גולמי (עמודת היחידה ב־CSV ריקה); במידת הצורך הפעילו את החיישן ב־HA. ערכים גולמיים וערכי dBm אינם מאוחדים בסטטיסטיקה. RS485 עשוי לדווח על 0 W כשההודעות מפסיקות: אפס ללא מדידות טמפרטורה/RSSI מאמתות מציין חיבור שלא אומת, ולא בהכרח ניתוק. ערכי ההספק והאנרגיה המספריים נשמרים ללא שינוי.
 
 </div>
 
